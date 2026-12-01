@@ -105,7 +105,7 @@ class StrikeHttpEndpoints:
                   type: string
         responses:
             "200":
-                description: what was applied, with the Campden tablets BrewStart gives for it; warning, the state's hlt_under where the HLT water is less than the mash water ({what, hlt, mash, unit, says}), else its hlt_low where the figures leave the HLT less than covers its element and coil ({what, left, least, least_from, unit, says}), else null; and the state
+                description: what was applied, with the Campden tablets BrewStart gives for it; warning, the state's hlt_under where the HLT water is less than the mash water ({what, hlt, mash, unit, says}), else its hlt_low where the figures leave the HLT less than covers its element and coil ({what, left, least, least_from, unit, says}), else null, and null while WATER_LEVEL_WARNINGS is No; and the state
             "400":
                 description: bad_body
             "409":
@@ -178,7 +178,7 @@ class StrikeHttpEndpoints:
                   type: string
         responses:
             "200":
-                description: what was applied (with back, the figures put back to BeerSmith's own); warning, the state's hlt_under where the mash water is more than the HLT water ({what, hlt, mash, unit, says}), else its hlt_low where the figures leave the HLT less than covers its element and coil ({what, left, least, least_from, unit, says}), else null - mash water that does either is kept; and the state
+                description: what was applied (with back, the figures put back to BeerSmith's own); warning, the state's hlt_under where the mash water is more than the HLT water ({what, hlt, mash, unit, says}), else its hlt_low where the figures leave the HLT less than covers its element and coil ({what, left, least, least_from, unit, says}), else null, and null while WATER_LEVEL_WARNINGS is No - mash water that does either is kept; and the state
             "400":
                 description: bad_body, or out_of_range (with what, low and high)
             "409":

@@ -13,7 +13,7 @@ import yaml
 from aiohttp import web
 from cbpi import __version__
 from cbpi.api import *
-from cbpi.api import timefmt
+from cbpi.api import level_warnings, timefmt
 from cbpi.api.base import CBPiBase
 from cbpi.api.config import ConfigType
 
@@ -1199,6 +1199,31 @@ class ConfigUpdate(CBPiExtension):
                     description="Brew-day screen: show the liquid in each vessel, a faint tint in the drawing worked "
                                 "out from the recipe and its steps, or a volume typed into BrewScribe, marked READ. "
                                 "No draws nothing for it and doesn't ask BrewScribe for the volumes. (default: Yes)",
+                    source="craftbeerpi",
+                    options=[
+                        {"label": "Yes", "value": "Yes"},
+                        {"label": "No", "value": "No"},
+                    ],
+                )
+            except Exception:
+                logging.warning("Unable to update database")
+
+        # The warnings about liquid levels (cbpi.api.level_warnings): Yes says them, No says none, for a brew day where
+        # the brewer watches the vessels himself. Added when missing, as Yes; kept as BREWDAY_LEVELS is.
+        warn_entry = self.cbpi.config.cache.get(level_warnings.SETTING)
+        warn_now = getattr(warn_entry, "value", None)
+        if warn_entry is None or CONFIG_STATUS is None or CONFIG_STATUS != self.version:
+            if warn_entry is None:
+                logging.info("INIT %s", level_warnings.SETTING)
+            try:
+                await self.cbpi.config.add(
+                    level_warnings.SETTING,
+                    warn_now if warn_now in ("Yes", "No") else "Yes",
+                    type=ConfigType.SELECT,
+                    description="Warn about liquid levels: HLT water that leaves the HLT under its least water or is "
+                                "less than the mash water, a recipe that needs more than a vessel holds, and MIN in "
+                                "the brew-day screen's drawing. No says none of them and draws no MIN; nothing is "
+                                "refused either way. (default: Yes)",
                     source="craftbeerpi",
                     options=[
                         {"label": "Yes", "value": "Yes"},

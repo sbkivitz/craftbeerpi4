@@ -44,7 +44,7 @@ import types
 
 import yaml
 
-from cbpi.api import clock, readings
+from cbpi.api import clock, level_warnings, readings
 from cbpi.api.persist import atomic_write_json
 from cbpi.api.step import StepState
 from cbpi.api.strike import (BEERSMITH_MALT_HEAT, beersmith_strike, dough_in_limits, dough_in_temperature,
@@ -945,11 +945,14 @@ class StrikeController:
             ("vol", vol is None or (strike_vol is not None and vol < strike_vol - 1e-9))) if missing]
         L.miss = L.misses[0] if L.misses else None
         # What the figures would do that they shouldn't, blocking nothing: the mash water leaving less in the HLT than
-        # covers its element and coil (hlt_low), or more mash water than HLT water (hlt_under).
+        # covers its element and coil (hlt_low), or more mash water than HLT water (hlt_under). None while the liquid
+        # level warnings are off (level_warnings, WATER_LEVEL_WARNINGS No).
         L.warnings = ["hlt_low"] if left is not None and left < L.least["value"] - 1e-9 else []
         if vol is not None and strike_vol is not None and vol < strike_vol - 1e-9:
             # Less HLT water than the mash water: said in place of hlt_low, which it also is.
             L.warnings = ["hlt_under"]
+        if not level_warnings.on(self.cbpi):
+            L.warnings = []
 
         # The strike in use, where it came from, and what the dough-in MashIn heats the moved water to for it.
         L.strike, L.steel = self._strike_found(L, numbers, rest, room, mt_figure, typed_figures, infuse_l, grain_kg)
@@ -1744,7 +1747,8 @@ class StrikeController:
         it, or None: hlt_under, {"what": "hlt_under", "hlt", "mash", "unit", "says"}, where the HLT water is less than
         the mash water; else hlt_low, {"what": "hlt_low", "left", "least", "least_from", "unit", "says"}, left being
         the water the HLT keeps once the mash water has gone. says is the strike water box's words (hlt_under_words,
-        hlt_low_words). A warning, never a refusal: the figures are typed, and nothing switches on them."""
+        hlt_low_words). A warning, never a refusal: the figures are typed, and nothing switches on them. None while the
+        liquid level warnings are off (WATER_LEVEL_WARNINGS No: the look has no warnings)."""
         if "hlt_under" in look.warnings:
             hlt, mash = look.inputs["vol"], (look.recipe or {}).get("strike_vol")
             return dict(what="hlt_under", hlt=hlt, mash=mash, unit=look.vol_unit,

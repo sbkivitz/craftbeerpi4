@@ -18,7 +18,7 @@ import aiohttp
 import yaml
 from aiohttp import web
 from cbpi.api import *
-from cbpi.api import beerxml, kettle_measures
+from cbpi.api import beerxml, kettle_measures, level_warnings
 from cbpi.api.base import CBPiBase
 from cbpi.api.config import ConfigType
 from cbpi.api.dataclasses import (Actor, Kettle, NotificationAction,
@@ -153,7 +153,8 @@ class UploadController:
         mash numbers (MASH_NUMBERS_KEY), its mash and sparge additions, mash pH
         and yeasts (StepController.RECIPE_FACTS), and the BeerXML file kept for
         it (_kept_recipe, RecipeController.keep_import). A recipe that needs more
-        than a vessel holds is imported with a warning for it (too_full), and one
+        than a vessel holds is imported with a warning for it (too_full, while
+        WATER_LEVEL_WARNINGS isn't No), and one
         with additions no step reminds of with a warning naming them
         (_additions_warnings).
 
@@ -409,7 +410,10 @@ class UploadController:
         (mash_volume), the boil kettle its boil (boil_volume). The vessels are found as the brew-day screen and the
         strike water helper find them (hltpump.kettle_roles); one that can't be told, a capacity that is blank or
         can't be right (kettle_measures.usable), or a figure the recipe doesn't give, is no warning. Only a BeerXML
-        import gives the figures. Never raises: the import goes on without warnings."""
+        import gives the figures. None while the liquid level warnings are off (level_warnings, WATER_LEVEL_WARNINGS
+        No). Never raises: the import goes on without warnings."""
+        if not level_warnings.on(self.cbpi):
+            return []
         try:
             from cbpi.extension.hltpump import kettle_roles
 

@@ -37,9 +37,16 @@ class ConfigHttpEndpoints:
         responses:
             "204":
                 description: successful operation
+            "404":
+                description: no setting of that name; nothing saved ({"error": "unknown_setting", "name", "detail"})
         """
 
         name = request.match_info["name"]
+        if name not in self.controller.cache:
+            return web.json_response(
+                {"error": "unknown_setting", "name": name,
+                 "detail": "CraftBeerPi has no setting called %s, so nothing was saved." % name},
+                status=404)
         data = await request.json()
         await self.controller.set(name=name, value=data.get("value"))
         return web.Response(status=204)
