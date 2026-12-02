@@ -167,7 +167,7 @@ class UploadController:
             if new:
                 return self._not_updated("Choose UPDATE or ADD AS A NEW RECIPE, not both.")
             if kind != "xml":
-                return self._not_updated("Only a BeerXML file has BeerSmith's mash figures, so nothing was updated "
+                return self._not_updated("Only a BeerXML file has mash figures, so nothing was updated "
                                          "from this {} recipe.".format(label))
         if recipe_id is None or recipe_id == "" or recipe_id == []:
             return self._not_imported("Choose a recipe to import first.")
@@ -257,7 +257,7 @@ class UploadController:
                                          facts=facts))
             except Exception:  # noqa: BLE001 - the book is updated; LOAD brings the figures
                 logging.exception("the brew steps could not take the updated recipe's mash figures")
-        said = ("Updated in your Recipe Book with BeerSmith's mash figures and its file. Your steps are as they were."
+        said = ("Updated in your Recipe Book with the file's mash figures and the file. Your steps are as they were."
                 if kept else "Updated in your Recipe Book: its steps, mash figures and file are this file's, as you "
                              "hadn't changed it there.")
         if loaded:

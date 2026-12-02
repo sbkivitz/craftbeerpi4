@@ -278,7 +278,7 @@ def test_beersmiths_mash_ratio_times_the_grain_weight(tmp_path, monkeypatch):
     out = suggested(loaded(tmp_path, monkeypatch, basic))
     assert out["grain"] is None
     assert out["strike_vol"] == {"value": 7.5, "from": "ratio", "ratio": 1.5, "ratio_unit": "qt/lb", "grain": 20.0,
-                                 "says": "1.5 qt/lb × 20 lb, BeerSmith's mash ratio"}
+                                 "says": "1.5 qt/lb × 20 lb, the recipe's mash ratio"}
 
 
 def test_nothing_is_made_up_without_a_source(tmp_path, monkeypatch):

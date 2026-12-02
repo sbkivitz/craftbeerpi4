@@ -11,9 +11,9 @@ figures on Brew Day instead:
   given again. Figures no brew comes near, and a body without either, are refused. BeerSmith's figures brought later
   by UPDATE from the Recipe Book's import take the place of those given here.
 - Where neither BeerSmith nor Brew Day gives the grain weight, a mash step's own Grain_Kg on Brew Steps stands for it.
-- POST /step2/strike/room (set_room) keeps the room's temperature for the brew day, and null takes it back, but the
-  forecast never takes it: the room and the grain are the boil kettle's probe's, and a probe giving no reading, or one
-  no room has, leaves "probe" or "room" missing whatever was given.
+- The room and the grain are the boil kettle's probe's, always: a probe giving no reading, or one no room has, leaves
+  "probe" or "room" missing, and nothing given on Brew Day stands for it (POST /step2/strike/room and /grain are gone
+  since post100); BrewStart's Grain_Temp is BrewStart's own.
 - The HLT keeps the least water that covers its element and coil (cbpi.strike.vessels.least_water: its own min_water
   on Hardware, else 15 % of its capacity, else 3 gal): mash water given here, or HLT water, that would leave it less is
   kept, and the answer's warning says what is left and the least in the box's words; the state warns (hlt_low), as
@@ -322,16 +322,11 @@ def test_brewstarts_volume_set_elsewhere_too_low_is_a_warning_that_blocks_nothin
 
 # ------------------------------------------------------------------ the room's temperature
 
-def test_a_room_given_never_stands_for_the_probe(tmp_path, monkeypatch):
-    # The grain and the room are at the boil kettle's probe, always: a room given on Brew Day is kept, never used.
+def test_the_room_is_the_boil_kettles_probe(tmp_path, monkeypatch):
+    # The grain and the room are at the boil kettle's probe, always: with no reading a room can have, it is missing.
     b = Brewery(tmp_path, monkeypatch, numbers=BEERSMITH, room=None)
     st = b.state()
     assert (st["miss"], st["misses"]) == ("probe", ["probe"])
-    jobs = len(b.jobs)
-    out = b.send("set_room", room=66.0)
-    st = out["strike"]
-    assert out["applied"] == {"what": "room", "to": 66.0, "from": None, "used": False}
-    assert (st["miss"], st["misses"]) == ("probe", ["probe"]) and len(b.jobs) == jobs
     assert {k: st["inputs"][k] for k in ("room", "room_from", "room_given", "room_probe", "grain")} == \
         {"room": None, "room_from": "probe", "room_given": None, "room_probe": None, "grain": None}
     b.room = 185.0
@@ -353,33 +348,5 @@ def test_the_grain_is_the_boil_kettles_probe_less_its_offset_whatever_brewstart_
     assert {k: st["inputs"][k] for k in ("grain", "grain_from", "typed", "room", "room_from")} == \
         {"grain": 64.5, "grain_from": "probe", "typed": None, "room": 64.5, "room_from": "probe"}
     assert (b.jobs[-1][0]["grain_given_f"], b.jobs[-1][0]["garage_f"]) == (None, 64.5)
-    out = b.send("set_grain", grain=40.0)
-    assert b.profile[0].props["Grain_Temp"] == 40.0 and out["strike"]["inputs"]["grain"] == 64.5
-    assert out["applied"]["from"] == 45.0
     b.profile[0].props["Grain_Temp"] = "warm"               # not a figure the forecast reads, so nothing missing
     assert (b.state()["misses"], b.jobs[-1][0]["grain_given_f"]) == ([], None)
-
-def test_the_room_given_taken_back(tmp_path, monkeypatch):
-    b = Brewery(tmp_path, monkeypatch, numbers=BEERSMITH, room=185.0)
-    b.state()
-    b.send("set_room", room=66.0)
-    out = b.send("set_room", room=None)
-    assert out["applied"] == {"what": "room", "to": None, "from": 66.0, "used": False}
-    assert (out["strike"]["miss"], out["strike"]["inputs"]["room_given"]) == ("room", None)
-
-
-def test_a_room_no_room_has_is_refused(tmp_path, monkeypatch):
-    b = Brewery(tmp_path, monkeypatch, numbers=BEERSMITH, room=None)
-    b.state()
-    status, body = b.refused("set_room", room=150.0)
-    assert (status, body["error"], body["low"], body["high"]) == (400, "out_of_range", 35.0, 120.0)
-
-
-def test_the_room_given_is_for_this_brew_day(tmp_path, monkeypatch):
-    b = Brewery(tmp_path, monkeypatch, numbers=BEERSMITH, room=None)
-    b.state()
-    b.send("set_room", room=66.0)
-    b.profile[2] = Step("rest-2", "Saccharification", type="MashStep", status=StepState.INITIAL,
-                        props=Props({"Kettle": "mt", "Temp": 152}))
-    st = b.state()
-    assert (st["inputs"]["room_given"], st["miss"]) == (None, "probe")

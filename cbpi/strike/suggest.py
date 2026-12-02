@@ -9,7 +9,7 @@ The sources, the first that gives the figure:
 2. Another Recipe Book recipe of the same name with BeerSmith's own figure (not one typed), the newest, only where
    both grain bills are known and within 2% of each other, so it is the same recipe ("from <name> imported <day>").
 3. For the mash water only, the kept file's water-to-grain ratio for its first infusion (WATER_GRAIN_RATIO) times this
-   recipe's grain weight ("1.5 qt/lb × 20 lb, BeerSmith's mash ratio").
+   recipe's grain weight ("1.5 qt/lb × 20 lb, the recipe's mash ratio").
 
 With none, there's no suggestion: nothing is made up.
 """
@@ -174,6 +174,6 @@ def suggest(cbpi, basic, step_grain_kg, mass_unit, vol_unit, this_file=None, ent
         shown = round(per_shown, 2)
         out["strike_vol"] = dict(value=vol(ratio * grain_kg), **{"from": "ratio"}, ratio=shown, ratio_unit=unit,
                                  grain=mass(grain_kg),
-                                 says="%s %s × %s %s, BeerSmith's mash ratio" % (
+                                 says="%s %s × %s %s, the recipe's mash ratio" % (
                                      "%g" % shown, unit, "%g" % mass(grain_kg), mass_unit))
     return out

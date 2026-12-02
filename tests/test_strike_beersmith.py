@@ -266,6 +266,17 @@ def test_set_preheat_does_nothing_once_the_malt_is_asked_for():
     assert step.kettle.target_temp == 152
 
 
+def test_ending_the_pre_heat_where_the_water_is_asks_for_the_malt_at_the_next_reading():
+    # ADD THE MALT NOW: set_preheat(None) puts the target at the rest, which water 0.4 F short of 155.7 F is over.
+    step = mashin(MASHIN, preheat=155.7)
+    asyncio.run(step.on_start())
+    assert step._water_ready(155.3, step.strike_temp) is False
+    assert asyncio.run(step.set_preheat(None)) is True
+    assert step.strike_temp == 152 and step._preheating is False
+    step.cbpi.kettle.set_target_temp.assert_awaited_with("mt", 152)
+    assert step._water_ready(155.3, step.strike_temp) is True
+
+
 def test_a_pre_heat_stalled_short_says_so_and_switches_nothing(monkeypatch):
     now = [1000.0]
     monkeypatch.setattr("cbpi.extension.mashstep.clock.now", lambda: now[0])
@@ -595,7 +606,7 @@ def test_the_grain_check_says_what_it_lacks_in_order(tmp_path, monkeypatch):
     helper = brew(tmp_path, monkeypatch, numbers={"lacks": list(StrikeController.ALL_LACKS)}, ready="",
                   mi_props={"Temp": ""})
     check = helper.get_state()["grain_check"]
-    assert check["misses"] == ["rest", "mash_water", "grain_weight", "strike", "probe"]
+    assert check["misses"] == ["strike", "rest", "mash_water", "grain_weight", "probe"]
     assert (check["grain"], check["recipe_grain"], check["note"], check["adjust"], check["landing"], check["way"]) == (
         None, None, False, None, None, None)
     # Goldilocks with the boil kettle's probe reading what no room has, and with no reading at all.
@@ -642,6 +653,67 @@ def test_the_grain_check_offers_nothing_after_the_move(tmp_path, monkeypatch):
     helper = goldilocks(tmp_path, monkeypatch, 40.0, bs_status=StepState.DONE, mi_status=StepState.ACTIVE)
     check = helper.get_state(helper.update())["grain_check"]
     assert check["note"] is True and check["adjust"] is None
+
+
+def goldilocks_on_brew_day(tmp_path, monkeypatch, garage, hlt=17.7, mash_tun=None, **kw):
+    """Goldilocks with 17.7 gal in the HLT, ADD BREWSTART's (12.21 gal before the boil, 2.52 gal the grain keeps and
+    the HLT's 3 gal), and the mash tun's probe at `mash_tun`."""
+    helper = goldilocks(tmp_path, monkeypatch, garage, **kw)
+    helper.cbpi.step.profile[0].props["Volume"] = hlt
+    readings = {"bk-probe": garage, "mt-probe": mash_tun}
+    helper.cbpi.sensor.get_sensor_value = lambda sensor_id: None if readings.get(sensor_id) is None else {
+        "value": readings[sensor_id], "age": 1.0, "max_age": 60.0}
+    return helper
+
+
+def test_the_jug_brings_the_water_left_in_the_hlt_down_to_the_rest(tmp_path, monkeypatch):
+    # (V - M)(S - R)/(S - Tg): (17.7 - 8.64) x (163.7 - 152) / (163.7 - 60) = 1.02, so 1.0 gal.
+    state = goldilocks_on_brew_day(tmp_path, monkeypatch, 60.0).get_state()
+    assert state["jug"] == dict(value=1.0, unit="gal", grain=60.0, hlt=17.7, mash=8.64, strike=163.7, rest=152.0)
+    # In a 40 F garage, with the strike adjusted for it: 9.06 x 15.2 / 127.2 = 1.08, so 1.1 gal.
+    helper = goldilocks_on_brew_day(tmp_path, monkeypatch, 40.0, ready=167.2)
+    assert helper.jug()["value"] == 1.1
+
+
+@pytest.mark.parametrize("ready, hlt, garage", [(152.0, 17.7, 60.0), (163.7, 8.0, 60.0), (163.7, 17.7, None),
+                                                (163.7, 17.7, 150.0), (163.7, None, 60.0)],
+                         ids=["strike-at-the-rest", "no-water-left", "no-probe", "probe-no-room-has", "no-hlt-water"])
+def test_no_jug_without_a_strike_over_the_rest_or_a_figure(tmp_path, monkeypatch, ready, hlt, garage):
+    helper = goldilocks_on_brew_day(tmp_path, monkeypatch, garage, ready=ready, hlt="" if hlt is None else hlt)
+    assert helper.get_state()["jug"] is None and helper.jug() is None
+
+
+def stuck(tmp_path, monkeypatch, **instance):
+    """Goldilocks moved, MashIn heating to its 161.3 F pre-heat, stuck at 160.9 F."""
+    helper = goldilocks_on_brew_day(tmp_path, monkeypatch, 60.0, mash_tun=160.9, bs_status=StepState.DONE,
+                                    mi_status=StepState.ACTIVE)
+    mi = helper.cbpi.step.profile[1].instance
+    mi._preheating, mi.strike_temp = True, 161.3
+    for key, value in instance.items():
+        setattr(mi, key, value)
+    return helper, mi
+
+
+def test_add_the_malt_now_ends_the_pre_heat_where_the_water_is(tmp_path, monkeypatch, caplog):
+    helper, mi = stuck(tmp_path, monkeypatch)
+    with caplog.at_level("INFO", logger="cbpi.controller.strike_controller"):
+        out = asyncio.run(helper.malt_now({"steps": ["bs", "mi", "r1"]}))
+    mi.set_preheat.assert_awaited_once_with(None)
+    assert out["applied"] == dict(do="malt", at=160.9, preheat=161.3, short=0.4)
+    assert "MashIn: pre-heat ended at 160.9 °F, 0.4 °F short" in [r.getMessage() for r in caplog.records]
+
+
+@pytest.mark.parametrize("instance, error", [({"_waiting_for_malt": True}, "asked"),
+                                             ({"_preheating": False}, "not_preheating")], ids=["asked", "at-the-rest"])
+def test_add_the_malt_now_is_refused_once_the_malt_is_asked_for_or_with_no_pre_heat(tmp_path, monkeypatch, instance,
+                                                                                    error):
+    helper, mi = stuck(tmp_path, monkeypatch, **instance)
+    with pytest.raises(StrikeRefused) as caught:
+        asyncio.run(helper.malt_now({"steps": ["bs", "mi", "r1"]}))
+    assert (caught.value.status, caught.value.error) == (409, error) and mi.set_preheat.await_count == 0
+    with pytest.raises(StrikeRefused) as caught:
+        asyncio.run(helper.malt_now({"steps": ["mi"]}))
+    assert caught.value.error == "recipe_changed"
 
 
 # ------------------------------------------------------------------------------------------------ UPDATE import

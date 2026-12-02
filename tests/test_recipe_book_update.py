@@ -169,8 +169,8 @@ def test_update_of_the_loaded_recipe_gives_brew_day_the_figures_at_once_while_a_
     sent = [c.args[0] for c in steps.cbpi.ws.send.call_args_list if c.args[0].get("topic") == "mash_profile_update"]
     assert sent and sent[-1]["data"]["basic"]["mash_numbers"]["boil_l"] == 87.064973
     said = [c.args[:2] for c in cbpi.notify.call_args_list]
-    assert said[0] == ("BeerXML recipe updated", NAME + ". Updated in your Recipe Book with BeerSmith's mash figures "
-                       "and its file. Your steps are as they were. Brew Day's copy has the mash figures too, and its "
+    assert said[0] == ("BeerXML recipe updated", NAME + ". Updated in your Recipe Book with the file's mash figures "
+                       "and the file. Your steps are as they were. Brew Day's copy has the mash figures too, and its "
                        "steps are as they were.")
     assert kept(tmp_path, "mine")["steps"] == MINE
 
@@ -206,7 +206,7 @@ def test_update_of_an_import_never_changed_keeps_every_warning_and_says_so(tmp_p
     ("xml", {"update": "gone"}, RecipeController.UPDATE_GONE + " Nothing was changed in the Recipe Book."),
     ("xml", {"update": "mine", "new": True}, "Choose UPDATE or ADD AS A NEW RECIPE, not both. Nothing was changed in "
                                              "the Recipe Book."),
-    ("kbh", {"update": "mine"}, "Only a BeerXML file has BeerSmith's mash figures, so nothing was updated from this "
+    ("kbh", {"update": "mine"}, "Only a BeerXML file has mash figures, so nothing was updated from this "
                                 "Kleiner Brauhelfer recipe. Nothing was changed in the Recipe Book."),
 ])
 def test_an_update_refused_answers_why_and_changes_nothing(tmp_path, kind, kwargs, words):

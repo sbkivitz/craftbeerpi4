@@ -39,7 +39,7 @@ class StrikeHttpEndpoints:
     async def http_strike_state(self, request):
         """
         ---
-        description: The strike water helper - USE for the loaded recipe, the numbers it is worked out from and where each comes from, the forecasts for the strikes the brew-day screen shows, and whether CraftBeerPi is working USE out again; the strike in use (strike - value, from beersmith, yours, adjusted, check or rest, BeerSmith's figure, the dough-in MashIn's pre-heat, whether the malt has been asked for, a pre-heat stalled short, the range set takes and the heat balance's figures) CraftBeerPi's forecast as a check on it (check - landing, note, within, use); and the check on it for the grain as it is today (grain_check, null with no recipe's steps - by grain, misses, what it lacks in order (rest, mash_water, grain_weight, strike, probe, room), the grain at the boil kettle's probe less its offset, BeerSmith's own grain temperature (the recipe's), the one the strike in use allows for, way (under or over, the way the grain puts the mash off the rest), which of the two the grain is said against, where BeerSmith's balance lands the mash with it and how far off the rest, whether that is more than within the way it misses (within - under 2 F (1.1 C), over 0.5 F (0.3 C), as the HERMS heats and never cools), adjust, the strike for this grain (BeerSmith's sum with the probe's grain), only then and before the water moves, and adjusted_for, the grain ADJUST was pressed for while its strike is in use). The same object as the websocket topic strike. See the strike water API contract for every field.
+        description: The strike water helper - USE for the loaded recipe, the numbers it is worked out from and where each comes from, the forecasts for the strikes the brew-day screen shows, and whether CraftBeerPi is working USE out again; the strike in use (strike - value, from beersmith, yours, adjusted, check or rest, BeerSmith's figure, the dough-in MashIn's pre-heat, whether the malt has been asked for, a pre-heat stalled short, the range set takes and the heat balance's figures) CraftBeerPi's forecast as a check on it (check - landing, note, within, use); and the check on it for the grain as it is today (grain_check, null with no recipe's steps - by grain, misses, what it lacks in order (strike, rest, mash_water, grain_weight, probe, room), the grain at the boil kettle's probe less its offset, BeerSmith's own grain temperature (the recipe's), the one the strike in use allows for, way (under or over, the way the grain puts the mash off the rest), which of the two the grain is said against, where BeerSmith's balance lands the mash with it and how far off the rest, whether that is more than within the way it misses (within - under 2 F (1.1 C), over 0.5 F (0.3 C), as the HERMS heats and never cools), adjust, the strike for this grain (BeerSmith's sum with the probe's grain), only then and before the water moves, and adjusted_for, the grain ADJUST was pressed for while its strike is in use); and the jug (jug - value, the water to draw from the HLT's fill the night before and pour back in after the strike, (V - M)(S - R)/(S - Tg) to 0.1, its unit, the vol_unit, and the figures it was worked out from, grain, hlt, mash, strike and rest; null where the strike isn't over the rest or a figure is missing). The same object as the websocket topic strike. See the strike water API contract for every field.
         tags:
         - Step
         responses:
@@ -116,11 +116,11 @@ class StrikeHttpEndpoints:
         body = await self._strike_body(request)
         return await self._strike_do(self.cbpi.strike.set_water, body)
 
-    @request_mapping(path="/strike/grain", method="POST", auth_required=False)
-    async def http_strike_grain(self, request):
+    @request_mapping(path="/strike/malt", method="POST", auth_required=False)
+    async def http_strike_malt(self, request):
         """
         ---
-        description: The grain's temperature given - BrewStart's Grain_Temp, for BrewStart's own use, or by hand the brew day's figure. null blanks it. The strike water forecast never takes it - the grain is at the boil kettle's probe less its offset, always. place keeps Brew Day's answer to where the grain spent the night for this brew, as inputs.grain_place shows it - a figure is indoors, and null with place garage the garage; null without place answers nothing, an earlier garage staying and an earlier indoors going.
+        description: ADD THE MALT NOW - the dough-in MashIn's pre-heat, stuck short, ends where the water is (MashInStep set_preheat to none). Its target goes to the rest, which the water is over, so on its next reading MashIn stops the pump for the malt and asks for it, as it would have at its figure. Logs "MashIn - pre-heat ended at 132.1 F, 0.4 F short".
         tags:
         - Step
         parameters:
@@ -130,25 +130,20 @@ class StrikeHttpEndpoints:
           schema:
             type: object
             properties:
-              grain:
-                type: number
-              place:
-                type: string
-                enum: [garage, indoors]
               steps:
                 type: array
                 items:
                   type: string
         responses:
             "200":
-                description: what was applied, and the state
+                description: what was applied ({do malt, at, the mash tun's reading, preheat, the figure it was heating to, short}), and the state
             "400":
-                description: bad_body (a place that isn't garage or indoors, garage with a figure, indoors without one) or out_of_range
+                description: bad_body
             "409":
-                description: recipe_changed, or off with nothing loaded
+                description: recipe_changed, asked (the malt has been asked for) or not_preheating (the dough-in MashIn isn't running a pre-heat) - nothing changed
         """
         body = await self._strike_body(request)
-        return await self._strike_do(self.cbpi.strike.set_grain, body)
+        return await self._strike_do(self.cbpi.strike.malt_now, body)
 
     @request_mapping(path="/strike/recipe", method="POST", auth_required=False)
     async def http_strike_recipe(self, request):
@@ -208,37 +203,6 @@ class StrikeHttpEndpoints:
                 description: not_found - no such Recipe Book recipe
         """
         return await self._strike_do(self.cbpi.strike.suggest, request.query.get("file"))
-
-    @request_mapping(path="/strike/room", method="POST", auth_required=False)
-    async def http_strike_room(self, request):
-        """
-        ---
-        description: The room's temperature given on Brew Day for this brew, in the brewery's unit, kept with the brew day; null takes it back. The strike water forecast never takes it - the room and the grain are the boil kettle's probe's, and without a reading a room can have, that is a figure missing (applied.used false).
-        tags:
-        - Step
-        parameters:
-        - in: body
-          name: body
-          required: true
-          schema:
-            type: object
-            properties:
-              room:
-                type: number
-              steps:
-                type: array
-                items:
-                  type: string
-        responses:
-            "200":
-                description: what was applied, whether it is the room the forecast takes now (used), and the state
-            "400":
-                description: bad_body or out_of_range
-            "409":
-                description: recipe_changed, or off with nothing loaded
-        """
-        body = await self._strike_body(request)
-        return await self._strike_do(self.cbpi.strike.set_room, body)
 
     @request_mapping(path="/strike/forecast", method="GET", auth_required=False)
     async def http_strike_forecast(self, request):

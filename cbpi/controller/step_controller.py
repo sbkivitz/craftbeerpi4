@@ -2448,12 +2448,10 @@ class StepController(PumpStarts):
     BOOK_MODIFIED_KEY = "book_modified"
     BOOK_KEYS = (BOOK_FILE_KEY, LOADED_AT_KEY, BOOK_MODIFIED_KEY)
 
-    #: In the brew steps' basic data: Brew Day's answer to where the grain spent the night, for this brew - "garage",
-    #: so the boil kettle's probe stands for it, or "indoors", at the temperature given - absent while it hasn't been
-    #: asked (StrikeController.set_grain). This brew's, as BOOK_KEYS are: a load or unload drops it, and book_data()
-    #: leaves it out.
+    #: Where the grain spent the night, as an older CraftBeerPi kept it in the brew steps' basic data for this brew
+    #: (POST /step2/strike/grain, gone in 4.7.7.post100: the grain is always at the boil kettle's probe). Nothing sets
+    #: it now; a load, an unload and book_data() still drop one an older version left.
     GRAIN_PLACE_KEY = "grain_place"
-    GRAIN_PLACES = ("garage", "indoors")
     #: What belongs to this brew of the steps rather than to the recipe: the strike water said to be in the mash tun
     #: (STRIKE_MOVED_KEY) too.
     BREW_KEYS = BOOK_KEYS + (GRAIN_PLACE_KEY, STRIKE_MOVED_KEY)

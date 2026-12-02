@@ -9,8 +9,8 @@
 - The book keeps the recipe, not this brew: book_data() puts a BrewStart's day given as a date in as Tomorrow, the
   strike water as it was before the first USE (StrikeController.recipe_temps), and BrewStart's grain temperature
   blank, while the brew steps keep all three.
-- Where the grain spent the night is this brew's answer (grain_place): POST /step2/strike/grain keeps it, a load
-  clears it, and the book never gets it.
+- Where the grain spent the night, as an older core kept it for this brew (grain_place, POST /step2/strike/grain, gone
+  in post100): a load clears it, and the book never gets it.
 
 Each test fails on its own on a core before post59.
 """
@@ -495,7 +495,7 @@ def test_the_strike_water_before_use_on_a_brewery_in_c(tmp_path):
     assert helper.recipe_temps(profile) == {"sw": {"Temp": 52.2}, "bs": {"Ready_Temp": 52.2}}
 
 
-# -- Where the grain spent the night: Brew Day asks every brew -----------------------------------------------------
+# -- Where the grain spent the night, as an older core kept it: never past this brew ---------------------------------
 
 def test_a_load_starts_a_brew_with_nothing_answered_about_the_grain(tmp_path):
     steps = brew_steps(tmp_path)
@@ -507,67 +507,3 @@ def test_the_book_never_keeps_where_tonights_grain_spent_the_night(tmp_path):
     steps = brew_steps(tmp_path, {"name": "v5", "grain_place": "garage"})
     assert steps.book_data()["basic"] == {"name": "v5"}
     assert steps.basic_data["grain_place"] == "garage"
-
-
-def grain_answer(tmp_path, basic=None, grain_temp="", brewstart=True):
-    """The strike water helper with BrewStart waiting for its time (or none, brewing by hand), looking at the brew
-    steps' basic data as it is at each call."""
-    helper = strike_helper(tmp_path)
-    helper.cbpi.step.basic_data = dict(basic or {})
-    bs = Step("bs", "BrewStart", type="BrewStart", status=StepState.ACTIVE,
-              props=Props({"Timing": "Ready by", "Grain_Temp": grain_temp}))
-
-    def look():
-        place = helper.cbpi.step.basic_data.get("grain_place")
-        return types.SimpleNamespace(ids=["bs"], name="v5", unit="F", bs=bs if brewstart else None,
-                                     grain_given=None if grain_temp == "" else grain_temp, inputs={"grain_place": place})
-
-    helper.update = look
-    helper.get_state = lambda look=None: {}
-    return helper, bs
-
-
-def answer_grain(helper, **body):
-    return asyncio.run(helper.set_grain(dict(body, steps=["bs"])))["applied"]
-
-
-def test_a_grain_temperature_is_an_answer_indoors(tmp_path):
-    helper, bs = grain_answer(tmp_path)
-    applied = answer_grain(helper, grain=70)
-    assert helper.cbpi.step.basic_data["grain_place"] == "indoors" and applied["place"] == "indoors"
-    assert bs.props["Grain_Temp"] == 70.0
-    helper.cbpi.step.save.assert_awaited()
-
-
-def test_the_garage_is_answered_with_null_and_place_even_when_grain_temp_is_already_blank(tmp_path):
-    helper, bs = grain_answer(tmp_path)
-    applied = answer_grain(helper, grain=None, place="garage")
-    assert helper.cbpi.step.basic_data["grain_place"] == "garage" and applied["place"] == "garage"
-    assert bs.props["Grain_Temp"] == ""
-
-
-@pytest.mark.parametrize("before, after", [(None, None), ("indoors", None), ("garage", "garage")])
-def test_null_without_a_place_answers_nothing(tmp_path, before, after):
-    helper, bs = grain_answer(tmp_path, {} if before is None else {"grain_place": before},
-                              grain_temp=64.0 if before == "indoors" else "")
-    answer_grain(helper, grain=None)
-    assert helper.cbpi.step.basic_data.get("grain_place") == after and bs.props["Grain_Temp"] == ""
-
-
-def test_brewing_by_hand_the_answer_is_kept_with_the_steps_too(tmp_path):
-    helper, _ = grain_answer(tmp_path, brewstart=False)
-    answer_grain(helper, grain=None, place="garage")
-    assert helper.cbpi.step.basic_data["grain_place"] == "garage" and helper.day["grain"] is None
-    helper.cbpi.step.save.assert_awaited_once()
-
-
-@pytest.mark.parametrize("body", [dict(grain=64, place="garage"), dict(grain=None, place="indoors"),
-                                  dict(grain=None, place="attic"), dict(grain=None, place="")])
-def test_a_place_that_doesnt_fit_the_figure_is_refused(tmp_path, body):
-    from cbpi.controller.strike_controller import StrikeRefused
-    helper, bs = grain_answer(tmp_path, {"grain_place": "garage"})
-    with pytest.raises(StrikeRefused) as refused:
-        answer_grain(helper, **body)
-    assert (refused.value.status, refused.value.error) == (400, "bad_body")
-    assert helper.cbpi.step.basic_data == {"grain_place": "garage"} and bs.props["Grain_Temp"] == ""
-    helper.cbpi.step.save.assert_not_awaited()
