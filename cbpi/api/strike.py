@@ -40,7 +40,8 @@ not all of it.
 """
 
 __all__ = ["strike_temperature", "StrikeInputs", "GRAIN_SPECIFIC_HEAT", "WATER_SPECIFIC_HEAT", "BEERSMITH_MALT_HEAT",
-           "steel_counted", "dough_in_temperature", "dough_in_limits", "beersmith_strike", "follows_beersmith"]
+           "BEERSMITH_GRAIN_VOLUME", "steel_counted", "steel_warmed", "dough_in_temperature", "dough_in_limits",
+           "beersmith_strike", "follows_beersmith"]
 
 import math
 
@@ -139,23 +140,35 @@ def strike_temperature(
 #
 # BeerSmith works its strike out with "Adjust Temp for Equip" on as
 #
-#     W (S_bs - R) = c G (R - Tg) + f Ct (R - Tt)
+#     W (S_bs - R) = c G (R - Tg) + f Ct (R - Tt),   f = min(1, 1.25 (W + 0.652 G) / V)
 #
 # W the mash water (kg, near enough its litres), S_bs its strike, R its first rest, G and Tg the grain and its
 # temperature, c its malt specific heat, Ct the tun's steel as kg of water (TUN_WEIGHT x TUN_SPECIFIC_HEAT), Tt the
-# tun's starting temperature, and f the share of the tun the mash fills. So its strike already pays for warming a
-# cold tun. On a HERMS the moved water warms the tun's steel and MashIn then tops it up through the coil before the
-# malt goes in: heated to S_bs again it would pay for the steel twice, and the mash would land high, where nothing
-# can bring it down. MashIn heats the moved water instead to where BeerSmith's strike water settles once it has
-# warmed the steel BeerSmith counted:
+# tun's starting temperature, V the tun's volume, and f the share of the tun the mash fills, the grain taking 0.652 L a
+# kg (BeerSmith's 0.625 fl oz an oz). So its strike is the grain's sum, R + c G (R - Tg) / W, and a tun allowance,
+# Cs (R - Tt) / W, for warming the steel it counted, Cs = f Ct, from Tt to the rest.
 #
-#     T_mi = (W S + Cs Tt) / (W + Cs),   Cs = [W (S_bs - R) - c G (R - Tg)] / (R - Tt), held between 0 and Ct
+# On a HERMS the moved water warms the steel it wets, and MashIn tops the water up through the coil before the malt
+# goes in, so that steel needs none of the allowance: heated to S_bs again, the water would pay for it twice and the
+# mash would land high, where nothing can bring it down. The water alone wets W / (W + 0.652 G) of the share
+# BeerSmith counted; the band above it, which the grain lifts the mash over, is still at Tt and still needs its part.
+# MashIn takes off only the part for the steel the water has warmed:
 #
-# Cs, the steel BeerSmith counted, is worked out from BeerSmith's own figures rather than taken as the whole tun,
-# because BeerSmith counts only the share the mash fills. S is the strike in use, BeerSmith's or the brewer's.
+#     T_mi = S - Cw (R - Tt) / W,   Cw = Cs W / (W + 0.652 G),   Cs = [W (S_bs - R) - c G (R - Tg)] / (R - Tt)
+#
+# Cs is worked out from BeerSmith's own figures rather than taken as the whole tun, and held between 0 and Ct. Where
+# BeerSmith counted the whole tun (f held at 1) its figures don't say how far the water alone comes up, and Cw is all
+# of Cs: the mash then lands a little low, where the HERMS can bring it up. Nothing is counted for the warm steel
+# giving heat back once the grain is in. S is the strike in use, BeerSmith's or the brewer's; a degree on it moves
+# T_mi a degree. For Craftbeerpi Goldilocks Pale Ale (21 lb at 72 F, 8.64 gal of mash water, the 152 F rest, a 33 lb
+# tun at 0.12 cal/g C, 64 % of it counted): 163.7 = 160.9 for the grain + 2.8 for the tun, 84 % of which, 2.4, is for
+# the steel the water warms; MashIn heats to 161.3 F.
 
 #: BeerSmith's malt specific heat, cal/g C: its advanced option O_MALT_SPECIFIC_HEAT, 0.38 unless changed.
 BEERSMITH_MALT_HEAT = 0.38
+
+#: What a kg of grain adds to the mash's volume in BeerSmith's fill of the tun, L: its 0.625 fl oz an oz.
+BEERSMITH_GRAIN_VOLUME = 0.625 * 29.5735295625 / 28.349523125
 
 #: MashInStep's limits for any water it heats before the malt (MAX_STRIKE_RISE_C, MAX_STRIKE_ABS_C), by unit:
 #: the most above the rest, and the most at all.
@@ -221,6 +234,22 @@ def steel_counted(numbers):
     return max(0.0, min(whole, counted))
 
 
+def steel_warmed(numbers):
+    """The part of the steel BeerSmith counted (steel_counted) that the moved strike water wets, and that MashIn's
+    pre-heat has warmed by the time the malt goes in, as kg of water (Cw above): W / (W + 0.652 G) of it, BeerSmith's
+    own mash water and grain, the band above being the grain's. All of it where BeerSmith counted the whole tun. None
+    where steel_counted is None."""
+    counted = steel_counted(numbers)
+    if not counted:
+        return counted
+    whole = _positive(numbers.get("tun_kg")) * _positive(numbers.get("tun_cal_g_c"))
+    if counted >= whole - 1e-9:
+        return counted
+    water = _beersmith_own(numbers, "infuse_l", "water")
+    grain = _beersmith_own(numbers, "grain_kg", "grain")
+    return counted * water / (water + BEERSMITH_GRAIN_VOLUME * grain)
+
+
 def dough_in_limits(rest, unit):
     """(lowest, highest) MashIn heats the water to before the malt, in `unit`: the rest, and at most 27 F (15 C) above
     it and never over 179.6 F (82 C). None without a rest."""
@@ -232,12 +261,13 @@ def dough_in_limits(rest, unit):
 
 def dough_in_temperature(strike, numbers, unit, rest, water_l=None, tun=None):
     """T_mi: what the dough-in MashIn heats the moved strike water to before it asks for the malt, for the strike in
-    use `strike`, in `unit` ("F" or "C") as `strike` and `rest` (MashIn's Temp) are, to 0.1. (W S + Cs Tt) / (W + Cs):
-    W the mash water in force (`water_l`, else mash_numbers' infuse_l), and for a recipe with BeerSmith's strike,
-    Cs the steel it counted (steel_counted) at its tun temperature. For a recipe without BeerSmith's strike, `tun`,
-    (kg of water, its temperature in `unit`): the whole mash tun from the Hardware page, at the room's temperature.
-    Within dough_in_limits. None when a figure is missing: no BeerSmith figure it needs and no `tun`, no mash water,
-    no strike or no rest."""
+    use `strike`, in `unit` ("F" or "C") as `strike` and `rest` (MashIn's Temp) are, to 0.1. S - Cw (R - Tt) / W, the
+    strike less its allowance for the steel the water has warmed: W the mash water in force (`water_l`, else
+    mash_numbers' infuse_l), and for a recipe with BeerSmith's strike, Cw the part of the steel it counted that the
+    water wets (steel_warmed) and Tt its tun temperature. For a recipe without BeerSmith's strike, `tun`, (kg of water,
+    its temperature in `unit`): the whole mash tun from the Hardware page, at the room's temperature. A tun at or over
+    the rest has no allowance. Within dough_in_limits. None when a figure is missing: no BeerSmith figure it needs and
+    no `tun`, no mash water, no strike or no rest."""
     numbers = numbers if isinstance(numbers, dict) else {}
     strike, rest = _finite(strike), _finite(rest)
     limits = dough_in_limits(rest, unit)
@@ -245,7 +275,7 @@ def dough_in_temperature(strike, numbers, unit, rest, water_l=None, tun=None):
     if strike is None or limits is None or water is None:
         return None
     if _finite(numbers.get("infuse_temp_c")) is not None:
-        steel = steel_counted(numbers)
+        steel = steel_warmed(numbers)
         tun_t = _in_unit(_finite(numbers.get("tun_temp_c")), unit)
         if steel is None or (steel > 0 and tun_t is None):
             return None
@@ -254,11 +284,11 @@ def dough_in_temperature(strike, numbers, unit, rest, water_l=None, tun=None):
         if not tun or _finite(tun[0]) is None or _finite(tun[1]) is None or tun[0] < 0:
             return None
         steel, tun_t = float(tun[0]), float(tun[1])
-    settled = (water * strike + steel * tun_t) / (water + steel)
+    preheat = strike - steel * max(0.0, rest - tun_t) / water
     low, high = limits
     if high < low:
         return None
-    return round(max(low, min(high, settled)), 1)
+    return round(max(low, min(high, preheat)), 1)
 
 
 def beersmith_strike(numbers, unit):

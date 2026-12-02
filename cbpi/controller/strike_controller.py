@@ -5,11 +5,11 @@ strike).
 The model (cbpi.strike.model) runs in a worker process of its own (cbpi.strike.worker), at low priority, never in the
 control loop. This controller looks at the numbers about once a real second: the recipe's (kept by its import, in
 the basic data's mash_numbers, or given on Brew Day where it kept none and named there in typed; a mash step's own
-grain weight where neither is), BrewStart's water and grain temperature or the brew day's own, the boil kettle's
-probe for the room (or the room given on Brew Day while the probe gives no reading a room can have), the Mash Tun's
-PID_HERMS settings and the rig's numbers (config/strike_plant.json). When they
-move past what the last answer allows, it sets the worker on them and says so (working), keeping the last answer
-until the new one comes. It never changes the strike water by itself: only USE and BACK TO do.
+grain weight where neither is), BrewStart's water or the brew day's own, the boil kettle's probe for the room and the
+grain (less its offset, and nothing given or typed in its place), the Mash Tun's PID_HERMS settings and the rig's
+numbers (config/strike_plant.json). When they move past what the last answer allows, it sets the worker on them and
+says so (working), keeping the last answer until the new one comes. It never changes the strike water by itself: only
+USE and BACK TO do.
 
 Every temperature the screen sees and sends is in the brewery's unit (TEMP_UNIT), volumes in BrewStart's
 Volume_Unit, masses in lb or kg. The model works in F, gallons and kg; this controller converts at its edges.
@@ -48,7 +48,7 @@ from cbpi.api import clock, level_warnings, readings
 from cbpi.api.persist import atomic_write_json
 from cbpi.api.step import StepState
 from cbpi.api.strike import (BEERSMITH_MALT_HEAT, beersmith_strike, dough_in_limits, dough_in_temperature,
-                             steel_counted)
+                             steel_warmed)
 from cbpi.controller.step_controller import StepController
 from cbpi.extension.hltpump import kettle_roles
 from cbpi.strike import landings, model, vessels
@@ -354,8 +354,8 @@ class StrikeController:
     #: "check"), a strike set once the water has moved (after, which moves only MashIn's pre-heat), and by hand the
     #: HLT's target last seen before the move (hand).
     DAY_STRIKES = ("checked", "after", "hand")
-    #: How far the check's landing may be from the rest before it says so (state check.note), by unit.
-    CHECK_WITHIN = {"F": 1.0, "C": 0.5}
+    #: How far the check's landing may be from the rest before it says so (state check.note), by unit: 2 F (1.1 C).
+    CHECK_WITHIN = {"F": 2.0, "C": 1.1}
     #: Why no landing was kept as the malt went in, as the log says it.
     NOT_LANDED = {"no_answer": "the box had no forecast for the strike water in force",
                   "no_strike": "the strike water in force isn't known"}
@@ -588,7 +588,9 @@ class StrikeController:
             # Pump rests aren't replayed: a pump that rests moves less heat than one that runs, so the replay with it
             # running counts the hotter mash, and USE errs low.
             pump_rest=False,
-            tolerance_f=0.3 * 1.8 if unit == "C" else 0.5)
+            tolerance_f=0.3 * 1.8 if unit == "C" else 0.5,
+            # MashInStep.PREHEAT_REACHED_WITHIN: a pre-heat over the rest is reached to within a DS18B20's step.
+            preheat_tolerance_f=0.0625 * 1.8)
         return settings, {"module": cls.__module__, "file": getattr(module, "__file__", None)}
 
     def _vol_unit(self, bs, unit):
@@ -703,15 +705,16 @@ class StrikeController:
         return L.inputs["planned"]
 
     def _strike_found(self, L, numbers, rest, room, mt_figure, typed_figures, infuse_l, grain_kg):
-        """(the state's strike, the steel the model's dough-in MashIn counts: (kg of water or None, its temperature
-        in the brewery's unit or None for the room's)).
+        """(the state's strike, the steel whose allowance the model's dough-in MashIn takes off: (kg of water or None,
+        its temperature in the brewery's unit or None for the room's)) - with BeerSmith's strike, the part of the steel
+        it counted that the moved water warms (steel_warmed), else the Hardware page's whole mash tun.
 
         strike: {"value", "from", "beersmith", "stale", "mashin", "asked", "stall", "range", "balance"}. from is
         "beersmith" (BeerSmith's figure, to 0.1), "rest" (no BeerSmith figure, and the first rest), "check" (what USE
         wrote, still there) or "yours". mashin, the dough-in MashIn's pre-heat for it (dough_in_temperature): with
-        BeerSmith's strike, BeerSmith's strike water settled after warming the steel BeerSmith counted; without it,
-        the strike less the Hardware page's whole mash tun at the room's temperature, only where that is over the
-        rest; None where MashIn heats to its own Temp (or its Grain_Sensor strike)."""
+        BeerSmith's strike, the strike less BeerSmith's allowance for the steel the moved water warms; without it, the
+        strike less the allowance for the Hardware page's whole mash tun at the room's temperature, only where that is
+        over the rest; None where MashIn heats to its own Temp (or its Grain_Sensor strike)."""
         unit = L.unit
         value = self._strike_value(L)
         bs = beersmith_strike(numbers, unit) if numbers else None
@@ -734,7 +737,7 @@ class StrikeController:
         has_bs = numbers is not None and _number(numbers.get("infuse_temp_c")) is not None
         whole = None if mt_figure is None else mt_figure["kg"] * mt_figure["specific_heat"]
         if has_bs:
-            counted = steel_counted(numbers)
+            counted = steel_warmed(numbers)
             tun_t = _number(numbers.get("tun_temp_c"))
             if counted is not None and counted > 0 and tun_t is None:
                 counted = None
@@ -757,10 +760,13 @@ class StrikeController:
             stall = dict(short=round(float(found.get("short", 0.0)), 1), min=int(found.get("min", 0)))
         grain_heat = None if grain_kg is None else round(BEERSMITH_MALT_HEAT * grain_kg, 3)
         tun_shown = steel[1] if has_bs else room
+        # steel: the steel whose allowance MashIn's pre-heat takes off. preheat: how a screen works that pre-heat out
+        # from these for a strike being typed - "allowance", the strike less steel x (rest - tun) / water
+        # (dough_in_temperature).
         balance = dict(water=None if water_l is None else round(water_l, 3),
                        steel=None if steel[0] is None else round(steel[0], 3),
                        tun=None if tun_shown is None else round(tun_shown, 1), grain=grain_heat,
-                       rest=rest, top=None if limits is None else round(limits[1], 1))
+                       rest=rest, top=None if limits is None else round(limits[1], 1), preheat="allowance")
         shown = dict(value=value, **{"from": source}, beersmith=bs,
                      stale=source == "beersmith" and bool({"water", "grain"} & set(typed_figures)),
                      mashin=mashin, asked=asked, stall=stall,
@@ -894,30 +900,27 @@ class StrikeController:
         if L.bs is not None:
             vol, vol_from = _number(_prop(L.bs, "Volume")), "brewstart"
             vol = vol if vol is not None and vol > 0 else None
-            typed_raw = _prop(L.bs, "Grain_Temp")
-            typed = None if _blank(typed_raw) else _number(typed_raw)
-            typed_bad = not _blank(typed_raw) and typed is None
+            given_raw = _prop(L.bs, "Grain_Temp")
+            given = None if _blank(given_raw) else _number(given_raw)
         else:
             kept = self.day.get("vol") if self.day.get("steps") == L.ids else None
             vol = self._to_unit(_number(kept.get("value")), kept.get("unit"), L.vol_unit, "vol") if kept else None
             vol_from = "brewday"
             kept = self.day.get("grain") if self.day.get("steps") == L.ids else None
-            typed = self._to_unit(_number(kept.get("value")), kept.get("unit"), unit, "temp") if kept else None
-            typed_bad = False
+            given = self._to_unit(_number(kept.get("value")), kept.get("unit"), unit, "temp") if kept else None
+        # A grain temperature given (BrewStart's Grain_Temp, or POST /step2/strike/grain) is BrewStart's own: kept for
+        # set_grain to say what it was, never the forecast's.
+        L.grain_given = None if given is None else round(given, 1)
         low, high = self.ROOM_RANGE[unit]
-        if typed is not None and not low <= typed <= high:
-            typed_bad = True
-        if typed is not None:
-            typed = round(typed, 1)
-        # The room: the boil kettle's probe less its offset, while it gives a reading a room can have; else the room's
-        # temperature given on Brew Day for this brew, if any. Once the probe reads within that range again, it wins.
+        # The grain, and the room it sits in, are at the boil kettle's probe less its offset, always: no figure typed or
+        # given stands for either. A probe without a reading a room can have is a figure missing.
         probe_room, room_why = self._room(L.bk, unit)
         kept = self.day.get("room") if self.day.get("steps") == L.ids else None
         room_given = self._to_unit(_number(kept.get("value")), kept.get("unit"), unit, "temp") if kept else None
-        room_given = None if room_given is None else round(room_given, 1)
+        L.room_given = None if room_given is None else round(room_given, 1)
         probe_usable = probe_room is not None and low <= probe_room <= high
-        room, room_from = (room_given, "you") if not probe_usable and room_given is not None else (probe_room, "probe")
-        grain = typed if typed is not None and not typed_bad else room
+        room, room_from = probe_room, "probe"
+        grain = room
         left = None if vol is None or strike_vol is None else round(vol - strike_vol, 2)
         # The least the HLT keeps over its element and coil: figures that take it lower are warned of (warnings).
         L.least = vessels.least_water(L.hlt, unit, L.vol_unit)
@@ -929,10 +932,13 @@ class StrikeController:
         L.inputs = dict(rest=rest, planned=None if planned is None else round(planned, 1),
                         vol=None if vol is None else round(vol, 2), vol_from=vol_from, left=left,
                         least=L.least["value"], least_from=L.least["from"],
+                        # The sparge water the HLT can give: what the mash water leaves, less the least it keeps over
+                        # its element and coil; under 0, none.
+                        sparge=None if left is None else round(left - L.least["value"], 2),
                         campden=self._campden(L.bs, unit) if L.bs is not None and vol is not None else None,
-                        room=room, room_why=room_why, room_from=room_from, room_given=room_given,
-                        room_probe=probe_room, typed=None if typed_bad else typed, grain=grain,
-                        grain_from="you" if typed is not None and not typed_bad else "probe", probe=setup["probe"],
+                        # room_given and typed: none, as the forecast takes no figure given for the room or the grain.
+                        room=room, room_why=room_why, room_from=room_from, room_given=None,
+                        room_probe=probe_room, typed=None, grain=grain, grain_from="probe", probe=setup["probe"],
                         grain_place=place if place in StepController.GRAIN_PLACES else None)
         # Every number missing, in the order the box names them; the first is the state's miss, which older screens read
         L.misses = [name for name, missing in (
@@ -941,7 +947,6 @@ class StrikeController:
             ("sample_time", L.sample_time is not None and model.step_for(L.sample_time) is None),
             ("probe", room_from == "probe" and probe_room is None),
             ("room", room_from == "probe" and probe_room is not None and not probe_usable),
-            ("grain", typed_bad),
             ("vol", vol is None or (strike_vol is not None and vol < strike_vol - 1e-9))) if missing]
         L.miss = L.misses[0] if L.misses else None
         # What the figures would do that they shouldn't, blocking nothing: the mash water leaving less in the HLT than
@@ -968,7 +973,7 @@ class StrikeController:
                         tun_cal_g_c=L.tun_now[1] if L.tun_now else 0.0,
                         steel_counted_kg=L.steel[0],
                         steel_from_f=None if L.steel[1] is None else to_f(L.steel[1]),
-                        garage_f=to_f(room), grain_given_f=None if typed is None else to_f(typed),
+                        garage_f=to_f(room), grain_given_f=None,
                         probe=setup["probe"])
             flow = dict(stop_pump_at_strike=str(_prop(L.mi, "Stop_Pump_At_Strike") or "Yes") != "No",
                         hlt_pump_runs=str(self._config("HLT_PUMP_WITH_HEAT", "Yes")) == "Yes",
@@ -1684,8 +1689,9 @@ class StrikeController:
                     warning=self.hlt_low_warning(after), strike=self.get_state(after))
 
     async def set_grain(self, body):
-        """The grain's temperature (POST /step2/strike/grain): BrewStart's Grain_Temp, or by hand the brew day's
-        figure; null blanks it, so the boil kettle's probe stands for it.
+        """The grain's temperature given (POST /step2/strike/grain): BrewStart's Grain_Temp, for BrewStart's own use,
+        or by hand the brew day's figure; null blanks it. The forecast never takes it: the grain is at the boil kettle's
+        probe less its offset, always.
 
         Also Brew Day's answer to where the grain spent the night, which it asks every brew: kept for this brew in
         the brew steps' basic data (StepController.GRAIN_PLACE_KEY), and shown as inputs.grain_place. A figure is
@@ -1713,7 +1719,7 @@ class StrikeController:
         if grain is not None and not low <= grain <= high:
             raise StrikeRefused(400, "out_of_range", low=low, high=high)
         to = None if grain is None else round(grain, 1)
-        before = look.inputs["typed"]
+        before = look.grain_given
         was_place = look.inputs["grain_place"]
         answer = "indoors" if to is not None else "garage" if place == "garage" or was_place == "garage" else None
         stepper = self.cbpi.step
@@ -1947,9 +1953,9 @@ class StrikeController:
 
     async def set_room(self, body):
         """The room's temperature given on Brew Day (POST /step2/strike/room), in the brewery's unit, for this brew:
-        the room the forecast takes while the boil kettle's probe gives no reading a room can have. Once the probe reads
-        within that range again, its reading is the room, and this one is kept aside (inputs.room_given) in case it
-        stops again. null takes it back. Kept with the brew day, not with the recipe or BeerSmith's figures."""
+        kept with the brew day, not with the recipe or BeerSmith's figures, and null takes it back. The forecast never
+        takes it: the room and the grain are the boil kettle's probe's, and without a reading a room can have, that is
+        a figure missing (applied.used false)."""
         if not isinstance(body, dict) or not _id_list(body.get("steps")) or "room" not in body:
             raise StrikeRefused(400, "bad_body", detail="Send {\"room\": number or null, \"steps\": [...]}.")
         room = body.get("room")
@@ -1965,7 +1971,7 @@ class StrikeController:
         if room is not None and not low <= room <= high:
             raise StrikeRefused(400, "out_of_range", low=low, high=high)
         to = None if room is None else round(room, 1)
-        before = look.inputs["room_given"]
+        before = look.room_given
         self.day["room"] = None if to is None else {"value": to, "unit": look.unit}
         self._save_day()
         after = self.update()
@@ -1974,11 +1980,9 @@ class StrikeController:
             logger.info("Room temperature given on Brew Day taken back%s",
                         "" if before is None else ", was %.1f %s" % (before, u))
         else:
-            logger.info("Room temperature given on Brew Day: %.1f %s%s", to, u,
-                        "" if after.inputs["room_from"] == "you" else
-                        ", kept aside while the boil kettle's probe reads the room")
-        return dict(applied=dict(what="room", to=to, **{"from": before}, used=after.inputs["room_from"] == "you"),
-                    strike=self.get_state(after))
+            logger.info("Room temperature given on Brew Day: %.1f %s, not used: the forecast takes the room and the "
+                        "grain at the boil kettle's probe", to, u)
+        return dict(applied=dict(what="room", to=to, **{"from": before}, used=False), strike=self.get_state(after))
 
     async def forecast(self, temp_text):
         """A forecast without a search of its own for any strike (GET /step2/strike/forecast?temp=), for the answer's

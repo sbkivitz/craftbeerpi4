@@ -520,7 +520,7 @@ def grain_answer(tmp_path, basic=None, grain_temp="", brewstart=True):
     def look():
         place = helper.cbpi.step.basic_data.get("grain_place")
         return types.SimpleNamespace(ids=["bs"], name="v5", unit="F", bs=bs if brewstart else None,
-                                     inputs={"typed": None if grain_temp == "" else grain_temp, "grain_place": place})
+                                     grain_given=None if grain_temp == "" else grain_temp, inputs={"grain_place": place})
 
     helper.update = look
     helper.get_state = lambda look=None: {}

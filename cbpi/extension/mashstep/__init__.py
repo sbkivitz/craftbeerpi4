@@ -140,7 +140,7 @@ class NotificationStep(CBPiStep):
         ),
         Property.Sensor(
             label="Grain_Sensor",
-            description="Ambient sensor. Grain sits at room temperature, so this is its temperature. Required for strike calculation. Not used where the recipe's dough-in MashIn has a pre-heat from BeerSmith's strike temperature: it then heats the moved water to that strike less the tun's steel BeerSmith counted.",
+            description="Ambient sensor. Grain sits at room temperature, so this is its temperature. Required for strike calculation. Not used where the recipe's dough-in MashIn has a pre-heat from BeerSmith's strike temperature: it then heats the moved water to that strike less BeerSmith's allowance for warming the tun.",
         ),
         Property.Number(
             label="Mash_Water",
@@ -187,6 +187,12 @@ class MashInStep(CBPiStep):
     PREHEAT_STALL_WITHIN = {"F": 1.0, "C": 0.5}
     PREHEAT_STALL_RISE = {"F": 0.1, "C": 0.05}
     PREHEAT_STALL_WINDOW = 600
+
+    #: A pre-heat over the rest is reached once the probe reads it to within one step of a DS18B20 (0.0625 C), by
+    #: unit, not CraftBeerPi's usual 0.5 F (target_reached): the malt goes in at the water's temperature then, so
+    #: asking half a degree early lands the mash half a degree low. A pre-heat the HERMS can't quite reach is said on
+    #: the row by the stall watch above (preheat_stall).
+    PREHEAT_REACHED_WITHIN = {"F": 0.0625 * 1.8, "C": 0.0625}
 
     async def NextStep(self, **kwargs):
         step = self.cbpi.step.find_by_id(self.id)
@@ -453,6 +459,22 @@ class MashInStep(CBPiStep):
         if anchor is not None:
             self._preheat_anchor = (anchor[0], anchor[1] + seconds)
 
+    def _water_ready(self, sensor_value, target):
+        """Has the water reached what MashIn heats it to before it asks for the malt? A pre-heat over the rest once
+        the probe reads it to within PREHEAT_REACHED_WITHIN; the rest, or MashIn's own Grain_Sensor strike, within
+        CraftBeerPi's usual tolerance (target_reached), as before."""
+        rest = getattr(self, "rest_temp", None) or self._float_prop("Temp", 0)
+        try:
+            value, goal = float(sensor_value), float(target)
+        except (TypeError, ValueError):
+            return False
+        if not (math.isfinite(value) and math.isfinite(goal)):
+            return False
+        if not getattr(self, "_preheating", False) or goal <= rest + 0.05:
+            return self.target_reached(value, goal)
+        unit = "F" if self.get_config_value("TEMP_UNIT", "C") != "C" else "C"
+        return value >= goal - self.PREHEAT_REACHED_WITHIN[unit]
+
     async def on_timer_update(self, timer, seconds):
         await self.push_update()
 
@@ -466,7 +488,7 @@ class MashInStep(CBPiStep):
             await self._resume_waiting_for_malt()
             return
         # The recipe's dough-in MashIn heats the moved water to its pre-heat for the strike in use (BeerSmith's,
-        # less the tun's steel it already paid for), ahead of its own Grain_Sensor strike, never added to it.
+        # less its allowance for warming the tun), ahead of its own Grain_Sensor strike, never added to it.
         preheat = self._preheat()
         self._preheating = preheat is not None
         if preheat is not None:
@@ -700,7 +722,7 @@ class MashInStep(CBPiStep):
             if self.timer.is_running is not True:
                 self.note_heat_progress(sensor_value, target)
                 self._watch_preheat(sensor_value, target)
-            if self.target_reached(sensor_value, target) and self.timer.is_running is not True:
+            if self._water_ready(sensor_value, target) and self.timer.is_running is not True:
                 self.timer.start()
                 self.timer.is_running = True
         await self.push_update()

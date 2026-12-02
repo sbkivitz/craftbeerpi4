@@ -20,10 +20,11 @@ THE FLOW, as the steps and PID_HERMS run it (t = 0: the strike water is in the t
   3. MashIn on the Mash Tun starts PID_HERMS with the tun marked as water only, so its outer loop's band is
      MashIn_DeltaTemp, and the wort pump runs once the HLT is within MashIn_Pump_Within of the target. Its target is
      its pre-heat (mashin_target_f): the rest, or for a strike that already paid to warm the tun's steel (BeerSmith's),
-     where that strike water settles once it has warmed that steel. Once the mash probe reads within CraftBeerPi's
-     "target reached" tolerance of it, MashIn's one-second timer asks for the malt: the target drops to the rest, the
-     tun is marked as holding grain, so the band drops to DeltaTemp, and the wort pump is held (Stop_Pump_At_Strike),
-     which also holds the HLT's setpoint at the rest.
+     that strike less its allowance for the steel. Once the mash probe reads it - a pre-heat over the rest to within a
+     probe's step (Herms.preheat_tolerance_f), the rest within CraftBeerPi's "target reached" tolerance (tolerance_f)
+     - MashIn's one-second timer asks for the malt: the target drops to the rest, the tun is marked as holding grain,
+     so the band drops to DeltaTemp, and the wort pump is held (Stop_Pump_At_Strike), which also holds the HLT's
+     setpoint at the rest.
   4. The grain goes in, never before the ask, and some minutes later the brewer presses Next.
   5. Next stops PID_HERMS and the next step starts a new one, which carries the old one's integral if it is young
      enough (INTEGRAL_CARRY_MAX_AGE) and runs the wort pump without rests. The HLT, still hotter than the mash, feeds
@@ -274,7 +275,8 @@ class Herms:
     """PID_HERMS on the Mash Tun, in F, and the plugin's own code: its PIDArduino class (pid), its OUTER_LOOP_RATIO
     and its INTEGRAL_CARRY_MAX_AGE (integral_carry_s, seconds; below 0, none is carried). mashin_pump_within_f: 0
     when MashIn_Pump_Within is blank, so the pump circulates from the start. tolerance_f: CraftBeerPi's "target
-    reached" tolerance in F (0.5 F, or 0.3 C)."""
+    reached" tolerance in F (0.5 F, or 0.3 C). preheat_tolerance_f: how close the probe must read MashIn's pre-heat
+    over the rest before it asks for the malt, in F (MashInStep.PREHEAT_REACHED_WITHIN: a DS18B20's step, 0.0625 C)."""
     pid: object
     sample_time: float
     p: float
@@ -291,6 +293,7 @@ class Herms:
     outer_ratio: int = 5
     integral_carry_s: float = 300.0
     tolerance_f: float = 0.5
+    preheat_tolerance_f: float = 0.0625 * 1.8
 
 
 @dataclasses.dataclass(frozen=True)
@@ -342,9 +345,9 @@ class Brew:
     sits at. grain_given_f: the grain's temperature when given, else None and the grain is at the room's. probe:
     where the mash probe sits, "coil" (the coil's outlet) or "tun" (the tun's). steel_counted_kg, steel_from_f: the
     dough-in MashIn's pre-heat (cbpi.api.strike.dough_in_temperature): the tun's steel its strike already paid to
-    warm, as kg of water, and the temperature that steel started at (None: the room's); MashIn heats the moved water
-    to where the strike water settles once it has warmed that steel (mashin_target_f) and asks for the malt there.
-    None: MashIn heats to the rest and asks there."""
+    warm that the moved water warms before the malt (steel_warmed), as kg of water, and the temperature that steel
+    started at (None: the room's); MashIn heats the moved water to the strike less its allowance for warming that
+    steel (mashin_target_f) and asks for the malt there. None: MashIn heats to the rest and asks there."""
     grain_kg: float
     strike_gal: float
     rest_f: float
@@ -394,17 +397,25 @@ class Brew:
 
 def mashin_target_f(brew, strike_f):
     """What the dough-in MashIn heats the moved water to before it asks for the malt, F: the rest without a pre-heat
-    (steel_counted_kg None); else where strike water at strike_f settles once it has warmed the steel its strike paid
-    for, (W S + Cs Tt) / (W + Cs), W the strike water's kg, never under the rest, at most MAX_STRIKE_RISE_F over it and
-    never over MAX_STRIKE_F - cbpi.api.strike.dough_in_temperature's figure, before its rounding to 0.1."""
+    (steel_counted_kg None); else strike_f less its allowance for warming the steel its strike paid for,
+    S - Cs (R - Tt) / W, W the strike water's kg, never under the rest, at most MAX_STRIKE_RISE_F over it and never
+    over MAX_STRIKE_F - cbpi.api.strike.dough_in_temperature's figure, before its rounding to 0.1."""
     rest = brew.rest_f
     steel = brew.steel_counted_kg
     if steel is None:
         return rest
     water = brew.strike_gal * L_PER_GAL
     start = brew.garage_f if brew.steel_from_f is None else brew.steel_from_f
-    settled = (water * strike_f + steel * start) / (water + steel)
-    return max(rest, min(settled, rest + MAX_STRIKE_RISE_F, MAX_STRIKE_F))
+    preheat = strike_f - steel * max(0.0, rest - start) / water
+    return max(rest, min(preheat, rest + MAX_STRIKE_RISE_F, MAX_STRIKE_F))
+
+
+def ask_tolerance_f(brew, herms, goal):
+    """How close the mash probe must read MashIn's target `goal` before it asks for the malt, F: a pre-heat over the
+    rest to within herms.preheat_tolerance_f, the rest within herms.tolerance_f (MashInStep._water_ready)."""
+    if brew.steel_counted_kg is not None and goal > brew.rest_f + 0.05:
+        return herms.preheat_tolerance_f
+    return herms.tolerance_f
 
 
 def ranges(brew, plant):
@@ -557,7 +568,7 @@ def simulate(brew, strike_f, params, rig, dt=STEP_S, losses=True, controller=Tru
     # MashIn's target until it asks for the malt (its pre-heat), then the rest.
     goal = mashin_target_f(brew, strike_f)
     garage = c_of(brew.garage_f)
-    tolerance = herms.tolerance_f
+    tolerance = ask_tolerance_f(brew, herms, goal)
 
     c_strike = brew.strike_gal * GAL_J_K
     c_steel = brew.tun_kg * brew.tun_cal_g_c * CAL_G_C * p["tun_share"]
@@ -768,13 +779,15 @@ class Judge:
             raise
 
     def allowance(self, params):
-        """How far this case goes over the planner's aim with the water at the rest; 0 by the rule "rest"."""
+        """How far this case goes over the planner's aim with the water at the rest; 0 by the rule "rest", and 0 for a
+        case in which MashIn never asks for the malt with the water at the rest (a HERMS that can't bring the moved
+        water up to it), which goes over nothing there."""
         if self.rule == "rest":
             return 0.0
         key = tuple(sorted(params.items()))
         if key not in self.at_rest:
-            peak = self._simulate(self.brew.rest_f, params).peak_f
-            self.at_rest[key] = max(0.0, peak - self.aim)
+            run = self._simulate(self.brew.rest_f, params, never=True)
+            self.at_rest[key] = 0.0 if run is None else max(0.0, run.peak_f - self.aim)
         return self.at_rest[key]
 
     def run(self, strike_f, params):
@@ -1077,7 +1090,7 @@ __all__ = [
     "Brew", "Flow", "Forecast", "Grid", "Herms", "Hlt", "NeverAsked", "Plan", "Plant", "Ranged", "Rig", "Run",
     "BOX_ORDER",
     "SCREEN_ORDER", "STEP_S", "WOBBLE_F", "SEARCH_MARGIN_F", "MAX_STRIKE_RISE_F", "MAX_STRIKE_C", "MAX_STRIKE_F",
-    "READING_RANGE_F", "c_of", "f_of", "step_for", "beyond_limits", "mashin_target_f", "level_strike",
+    "READING_RANGE_F", "c_of", "f_of", "step_for", "beyond_limits", "mashin_target_f", "ask_tolerance_f", "level_strike",
     "default_guesses", "ranges", "central", "hot_corner", "long_hold_corner", "cold_corner", "known", "simulate",
     "plan", "quick_cases", "forecast", "searched_forecast", "levers", "usable_f", "energy_in_closed_form",
 ]

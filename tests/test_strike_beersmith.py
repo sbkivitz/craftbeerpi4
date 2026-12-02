@@ -1,14 +1,16 @@
 """BeerSmith's strike temperature drives BrewStart and MashIn.
 
 BeerSmith's strike already pays for warming a cold tun's steel ("Adjust Temp for Equip"). BrewStart heats the HLT to
-it, and the recipe's dough-in MashIn on the mash tun then heats the moved water only to where that strike water settles
-once it has warmed the steel BeerSmith counted (cbpi.api.strike.dough_in_temperature), and asks for the malt there, so
-the steel isn't paid for twice. The strike water helper says which strike is in use and where it came from (the
-state's strike), takes the brewer's own (set) and BeerSmith's again (beersmith) until the malt is asked for, moving only
-MashIn's pre-heat once the water has moved, and gives CraftBeerPi's forecast as a check (the state's check) that never
-blocks anything. An UPDATE import moves a BrewStart's Ready_Temp that still holds BeerSmith's old strike, and only
-that. The LOG says a mash water or grain weight changed in the strike water card's words, wherever it was changed.
-Each test fails on 4.7.7.post94.
+it, and the recipe's dough-in MashIn on the mash tun then heats the moved water only to that strike less BeerSmith's
+allowance for the steel the water warms (cbpi.api.strike.dough_in_temperature: the part of the steel BeerSmith counted
+that the water wets) and asks for the malt once the probe reads it, to a probe's step, so that steel isn't paid for
+twice. The strike water helper says which strike is in use and where it came from (the state's strike), takes the
+brewer's own (set) and BeerSmith's again (beersmith) until the malt is asked for, moving only MashIn's pre-heat once
+the water has moved, and gives CraftBeerPi's forecast as a check (the state's check) that says so only more than 2 F
+off the rest and never blocks anything. An UPDATE import moves a BrewStart's Ready_Temp that still holds BeerSmith's
+old strike, and only that. The LOG says a mash water or grain weight changed in the strike water card's words,
+wherever it was changed. Each test fails on 4.7.7.post94; those of the pre-heat's figure, the malt question, the
+check's 2 F and its planner short of the rest on post95 too.
 """
 
 import asyncio
@@ -64,20 +66,50 @@ def test_the_import_keeps_the_first_rest_and_adjust_temp_for_equip():
 
 # ------------------------------------------------------------------------------------------- what MashIn heats to
 
+# Craftbeerpi Goldilocks Pale Ale: 21 lb of grain, 8.64 gal of mash water (34.54 qt, the HERMS loop's 0.76 gal
+# included), BeerSmith's 163.7 F for the 152 F rest, the same tun.
+GOLDILOCKS = dict(V6C, grain_kg=9.525432, infuse_l=32.687031, for_grain_l=29.8102896, infuse_temp_c=73.1667)
+
+
 @pytest.mark.parametrize("numbers, rest, unit, strike, expected", [
-    (V6C, 152.0, "F", 157.7, 155.7),
-    (V6, 152.0, "F", 165.3, 162.0),
+    (V6C, 152.0, "F", 157.7, 155.8),
+    (V6, 152.0, "F", 165.3, 162.9),
+    (GOLDILOCKS, 152.0, "F", 163.7, 161.3),
     (V6C, 66.6667, "C", 69.8, 68.7),
-], ids=["v6c", "v6", "v6c-celsius"])
-def test_mashin_heats_to_beersmiths_strike_less_the_steel_it_counted(numbers, rest, unit, strike, expected):
+], ids=["v6c", "v6", "goldilocks", "v6c-celsius"])
+def test_mashin_heats_to_beersmiths_strike_less_its_allowance_for_the_steel_the_water_warms(numbers, rest, unit, strike,
+                                                                                          expected):
     assert bs.dough_in_temperature(strike, numbers, unit, rest) == expected
+
+
+def grain_only(numbers):
+    """BeerSmith's own sum for the water and the grain, without its tun: R + c G (R - Tg) / W, for the 152 F rest."""
+    return 152.0 + bs.BEERSMITH_MALT_HEAT * numbers["grain_kg"] * (152.0 - 72.0) / numbers["infuse_l"]
+
+
+def test_where_beersmith_counted_the_whole_tun_the_pre_heat_is_its_own_sum_without_its_tun():
+    # v6c's 19.5 gal fills the tun: BeerSmith counted all of it, and the moved water warms all of it. To the 0.1 F
+    # BeerSmith shows its strike to, and MashIn's own rounding to 0.1.
+    assert bs.dough_in_temperature(157.7, V6C, "F", 152.0) == pytest.approx(grain_only(V6C), abs=0.1)
+
+
+@pytest.mark.parametrize("numbers, strike", [(V6, 165.3), (GOLDILOCKS, 163.7)], ids=["v6", "goldilocks"])
+def test_a_part_filled_tun_keeps_the_allowance_for_the_band_the_grain_lifts_the_mash_over(numbers, strike):
+    # BeerSmith's own fill of the 20 gal (2560 fl oz) tun: the mash fills 1.25 (W + 0.625 G) / V of it, the water alone
+    # 1.25 W / V (W in fl oz, G in oz). The pre-heat is the grain's sum and the allowance for the steel in between,
+    # which the moved water hasn't warmed.
+    w_floz, g_oz = numbers["infuse_l"] / 0.0295735295625, numbers["grain_kg"] / 0.028349523125
+    mash, water = 1.25 * (w_floz + 0.625 * g_oz) / 2560, 1.25 * w_floz / 2560
+    band = (mash - water) * numbers["tun_kg"] * numbers["tun_cal_g_c"] * (152.0 - 72.0) / numbers["infuse_l"]
+    assert bs.dough_in_temperature(strike, numbers, "F", 152.0) == pytest.approx(grain_only(numbers) + band, abs=0.1)
+    assert grain_only(numbers) + 0.3 < bs.dough_in_temperature(strike, numbers, "F", 152.0) < strike - 2.0
 
 
 def test_the_steel_counted_is_worked_out_from_beersmiths_figures_not_the_whole_tun():
     whole = V6C["tun_kg"] * V6C["tun_cal_g_c"]
     assert bs.steel_counted(V6C) == pytest.approx(whole, abs=1e-6)       # 19.5 gal fills the tun: all of it
     assert bs.steel_counted(V6) == pytest.approx(0.964, abs=0.002)       # 7 gal: 54 % of it
-    assert bs.dough_in_temperature(165.3, V6, "F", 152.0) > (26.535737 * 165.3 + whole * 72.0) / (26.535737 + whole)
+    assert bs.dough_in_temperature(165.3, V6, "F", 152.0) > 165.3 - whole * 80.0 / 26.535737
 
 
 def test_with_adjust_temp_for_equip_off_mashin_heats_to_the_strike():
@@ -86,17 +118,15 @@ def test_with_adjust_temp_for_equip_off_mashin_heats_to_the_strike():
     assert bs.dough_in_temperature(157.7, off, "F", 152.0) == 157.7
 
 
-def test_a_degree_on_the_strike_moves_the_pre_heat_by_the_waters_share():
-    w, cs = V6C["infuse_l"], bs.steel_counted(V6C)
+def test_a_degree_on_the_strike_moves_the_pre_heat_a_degree():
     moved = bs.dough_in_temperature(167.7, V6C, "F", 152.0) - bs.dough_in_temperature(157.7, V6C, "F", 152.0)
-    assert moved == pytest.approx(10 * w / (w + cs), abs=0.1)
+    assert moved == pytest.approx(10.0, abs=0.1)
 
 
 def test_the_brewers_changed_mash_water_keeps_beersmiths_own_for_the_steel():
     typed = dict(V6C, infuse_l=60.0, typed=["water"], beersmith={"infuse_l": V6C["infuse_l"]})
     assert bs.steel_counted(typed) == pytest.approx(bs.steel_counted(V6C))
-    assert bs.dough_in_temperature(157.7, typed, "F", 152.0) == round((60 * 157.7 + bs.steel_counted(V6C) * 72.0)
-                                                                      / (60 + bs.steel_counted(V6C)), 1)
+    assert bs.dough_in_temperature(157.7, typed, "F", 152.0) == round(157.7 - bs.steel_counted(V6C) * 80.0 / 60, 1)
 
 
 @pytest.mark.parametrize("strike, rest, unit, expected", [
@@ -123,10 +153,10 @@ def test_a_figure_missing_gives_no_pre_heat(numbers, strike, rest, water, tun):
     assert bs.dough_in_temperature(strike, numbers, "F", rest, water_l=water, tun=tun) is None
 
 
-def test_without_beersmiths_strike_a_typed_one_less_the_whole_tun():
+def test_without_beersmiths_strike_a_typed_one_less_the_whole_tuns_allowance():
     numbers = {"grain_kg": 9.07, "infuse_l": 30.0, "lacks": ["infuse_temp"]}
-    assert bs.dough_in_temperature(140.0, numbers, "F", 126.0, tun=(1.8, 68.0)) == round(
-        (30 * 140 + 1.8 * 68) / 31.8, 1)
+    assert bs.dough_in_temperature(140.0, numbers, "F", 126.0, tun=(1.8, 68.0)) == round(140 - 1.8 * (126 - 68) / 30, 1)
+    assert bs.dough_in_temperature(140.0, numbers, "F", 126.0, tun=(1.8, 130.0)) == 140.0    # a tun over the rest
 
 
 # ------------------------------------------------------------------------------------------------ the dough-in MashIn
@@ -150,7 +180,8 @@ def mashin(props, preheat=None, unit="F", grain_temp=60.0):
     step.cbpi = types.SimpleNamespace(
         notify=lambda title, message, type=None, action=None: notes.append(message),
         kettle=types.SimpleNamespace(find_by_id=lambda _id: kettle, set_target_temp=mock.AsyncMock()),
-        step=types.SimpleNamespace(save=mock.AsyncMock()))
+        step=types.SimpleNamespace(save=mock.AsyncMock()),
+        config=types.SimpleNamespace(get=lambda key, default=None: unit if key == "TEMP_UNIT" else default))
     if preheat is not None:
         step.cbpi.strike = types.SimpleNamespace(preheat_for=mock.Mock(return_value=preheat))
     step.id, step.name, step.props = "mi", "MashIn", dict(props)
@@ -197,6 +228,21 @@ def test_a_pre_heat_past_mashins_limits_is_held_to_them():
     step = mashin(MASHIN, preheat=200.0)
     asyncio.run(step.on_start())
     assert step.kettle.target_temp == 179.0
+
+
+@pytest.mark.parametrize("unit, rest, preheat, reading, ready", [
+    ("F", 152, 160.9, 160.4, False),         # CraftBeerPi's usual 0.5 F under: not for a pre-heat
+    ("F", 152, 160.9, 160.79, True),         # one DS18B20 step under it
+    ("F", 152, 160.9, 160.78, False),
+    ("C", 66.7, 71.6, 71.54, True),
+    ("C", 66.7, 71.6, 71.53, False),
+    ("F", 152, None, 151.6, True),           # heating to the rest: within 0.5 F, as before
+    ("F", 152, 152.0, 151.6, True),          # a pre-heat held at the rest is the rest
+], ids=["f-half-under", "f-one-step", "f-under-a-step", "c-one-step", "c-under-a-step", "rest", "pre-heat-at-rest"])
+def test_mashin_asks_for_the_malt_once_the_probe_reads_its_pre_heat(unit, rest, preheat, reading, ready):
+    step = mashin(dict(MASHIN, Temp=rest), preheat=preheat, unit=unit)
+    asyncio.run(step.on_start())
+    assert step._water_ready(reading, step.strike_temp) is ready
 
 
 def test_set_preheat_while_heating_moves_only_the_target():
@@ -329,14 +375,23 @@ def refused(helper, **body):
 
 def test_the_strike_in_use_is_beersmiths_and_mashin_heats_to_less(tmp_path, monkeypatch):
     found = strike_of(brew(tmp_path, monkeypatch))
-    assert (found["value"], found["from"], found["beersmith"], found["mashin"]) == (157.7, "beersmith", 157.7, 155.7)
+    assert (found["value"], found["from"], found["beersmith"], found["mashin"]) == (157.7, "beersmith", 157.7, 155.8)
     assert found["asked"] is False and found["stall"] is None and found["stale"] is False
     assert found["range"] == [152.0, 179.0]
     assert found["balance"]["steel"] == pytest.approx(1.796, abs=0.001) and found["balance"]["tun"] == 72.0
+    assert found["balance"]["preheat"] == "allowance"
     helper = brew(tmp_path, monkeypatch)
     assert helper.strike_in_use() == {"value": 157.7, "from": "beersmith"}
-    assert helper.preheat_for("mi") == 155.7 and helper.preheat_for("r1") is None
+    assert helper.preheat_for("mi") == 155.8 and helper.preheat_for("r1") is None
 
+
+@pytest.mark.parametrize("numbers, left, sparge", [(V6, 14.99, 11.99), (V6C, 2.49, -0.51)], ids=["v6", "v6c-none"])
+def test_the_sparge_water_is_what_the_mash_water_leaves_less_the_hlts_least(tmp_path, monkeypatch, numbers, left,
+                                                                            sparge):
+    # BrewStart's 22 gal; the HLT has no figures of its own, so it keeps a cautious 3 gal. left stays the water the
+    # HLT holds after the move; sparge is what the sparge can use, under 0 none.
+    inputs = brew(tmp_path, monkeypatch, numbers=numbers).get_state()["inputs"]
+    assert (inputs["vol"], inputs["left"], inputs["least"], inputs["sparge"]) == (22.0, left, 3.0, sparge)
 
 @pytest.mark.parametrize("numbers, ready, label", [
     (V6C, 159.0, "yours"),
@@ -369,11 +424,11 @@ def test_set_and_beersmith_write_brewstarts_ready_temp_before_the_move(tmp_path,
     start = helper.cbpi.step.profile[0]
     assert start.props["Ready_Temp"] == 159.0 and start.instance.calls == [159.0]
     assert out["applied"]["to"] == 159.0 and out["applied"]["from"] == 157.7
-    assert out["applied"]["mashin"] == out["strike"]["strike"]["mashin"] > 155.7
+    assert out["applied"]["mashin"] == out["strike"]["strike"]["mashin"] > 155.8
     assert out["strike"]["strike"]["from"] == "yours"
     out = send(helper, do="beersmith")
     assert start.props["Ready_Temp"] == 157.7 and out["strike"]["strike"]["from"] == "beersmith"
-    assert out["applied"]["mashin"] == 155.7
+    assert out["applied"]["mashin"] == 155.8
 
 
 def test_set_outside_the_range_is_refused_and_changes_nothing(tmp_path, monkeypatch):
@@ -397,7 +452,7 @@ def test_after_the_move_a_new_strike_moves_only_mashins_pre_heat(tmp_path, monke
     assert out["strike"]["strike"]["value"] == 160.0 and out["strike"]["strike"]["from"] == "yours"
     assert helper.preheat_for("mi") == pre
     send(helper, do="beersmith")
-    mi.instance.set_preheat.assert_awaited_with(155.7)
+    mi.instance.set_preheat.assert_awaited_with(155.8)
     assert strike_of(helper)["from"] == "beersmith"
 
 
@@ -444,23 +499,23 @@ def answered(helper, level, lands, strike="157.7"):
     return helper
 
 
-@pytest.mark.parametrize("lands, note, use", [(150.4, True, 159.4), (151.0, False, None), (153.2, True, 159.4)],
-                         ids=["low", "within", "high"])
-def test_the_check_says_so_only_over_one_degree(tmp_path, monkeypatch, lands, note, use):
+@pytest.mark.parametrize("lands, note, use", [(149.9, True, 159.4), (150.4, False, None), (153.2, False, None),
+                                              (154.1, True, 159.4)], ids=["low", "within-low", "within-high", "high"])
+def test_the_check_says_so_only_over_two_degrees(tmp_path, monkeypatch, lands, note, use):
     helper = answered(brew(tmp_path, monkeypatch, room=72.0), 159.4, lands)
     check = helper.get_state(helper.update())["check"]
-    assert check == {"landing": lands, "note": note, "within": 1.0, "use": use}
+    assert check == {"landing": lands, "note": note, "within": 2.0, "use": use}
 
 
 def test_the_checks_strike_is_taken_by_use_and_tagged_check(tmp_path, monkeypatch):
-    helper = answered(brew(tmp_path, monkeypatch, room=72.0), 159.4, 150.4)
+    helper = answered(brew(tmp_path, monkeypatch, room=72.0), 159.4, 149.6)
     out = send(helper, do="use", temp=159.4, plan="p1")
     assert helper.cbpi.step.profile[0].props["Ready_Temp"] == 159.4 and out["strike"]["strike"]["from"] == "check"
 
 
 def test_the_check_offers_nothing_after_the_move(tmp_path, monkeypatch):
     helper = brew(tmp_path, monkeypatch, bs_status=StepState.DONE, mi_status=StepState.ACTIVE, room=72.0)
-    check = answered(helper, 159.4, 150.4).get_state(helper.update())["check"]
+    check = answered(helper, 159.4, 149.6).get_state(helper.update())["check"]
     assert check["note"] is True and check["use"] is None
 
 
@@ -496,20 +551,22 @@ def test_update_moves_a_loaded_brewstart_not_yet_begun(tmp_path):
 # ------------------------------------------------------------------------------------------------------ the model
 
 class PID:
-    """A proportional controller in PIDArduino's shape, enough for the replay's flow."""
+    """A PI controller in PIDArduino's shape, enough for the replay's flow."""
 
     def __init__(self, sample, p, i, d, low, high, getTimeMs=None):
-        self.p, self.high, self._iTerm = p, high, 0.0
+        self.p, self.i, self.high, self._iTerm = p, i, high, 0.0
 
     def calc(self, value, target):
-        return max(0.0, min(self.high, self.p * (target - value)))
+        error = target - value
+        self._iTerm = max(0.0, min(self.high, self._iTerm + self.i * error))
+        return max(0.0, min(self.high, self.p * error + self._iTerm))
 
     def set_output_max(self, high):
         self.high = high
 
 
-def rig():
-    herms = model.Herms(pid=PID, sample_time=2, p=20.0, i=0.0, d=0.0, hlt_p=60.0, hlt_i=0.0, hlt_d=0.0, delta_f=8.0,
+def rig(i=0.0):
+    herms = model.Herms(pid=PID, sample_time=2, p=20.0, i=i, d=0.0, hlt_p=60.0, hlt_i=i, hlt_d=0.0, delta_f=8.0,
                         mashin_delta_f=8.0, integral_carry_s=-1)
     return model.Rig(plant=model.Plant(), herms=herms)
 
@@ -521,14 +578,18 @@ def v6c_brew(pre_heat=True, probe="coil"):
 
 
 def test_the_models_mashin_asks_for_the_malt_at_its_pre_heat():
-    # The tun's probe, the whole tun's steel warmed and 2 F lost in the hoses: the water lands under the pre-heat.
-    box = model.ranges(v6c_brew(probe="tun"), rig().plant)
+    # The tun's probe, the whole tun's steel warmed and 2 F lost in the hoses: the water lands under the pre-heat,
+    # and the HERMS brings it up. MashIn asks once the probe reads it to within a probe's step, not 0.5 F under.
+    r = rig(i=0.02)
+    box = model.ranges(v6c_brew(probe="tun"), r.plant)
     params = dict(model.central(box), tun_share=1.0, transfer_f=2.0)
-    assert model.mashin_target_f(v6c_brew(), 157.7) == pytest.approx(bs.dough_in_temperature(157.7, V6C, "F", 152.0),
-                                                                     abs=0.05)
-    at_rest = model.simulate(v6c_brew(False, probe="tun"), 157.7, params, rig())
-    pre_heat = model.simulate(v6c_brew(probe="tun"), 157.7, params, rig())
-    assert pre_heat.probe_doughin_max_f >= model.mashin_target_f(v6c_brew(), 157.7) - 0.5 > at_rest.probe_doughin_max_f
+    target = model.mashin_target_f(v6c_brew(), 157.7)
+    assert target == pytest.approx(bs.dough_in_temperature(157.7, V6C, "F", 152.0), abs=0.05)
+    assert model.ask_tolerance_f(v6c_brew(), r.herms, target) == pytest.approx(0.1125)
+    assert model.ask_tolerance_f(v6c_brew(False), r.herms, 152.0) == 0.5
+    at_rest = model.simulate(v6c_brew(False, probe="tun"), 157.7, params, r)
+    pre_heat = model.simulate(v6c_brew(probe="tun"), 157.7, params, r)
+    assert pre_heat.probe_doughin_max_f >= target - 0.1125 and target - 0.5 > at_rest.probe_doughin_max_f
     assert pre_heat.ask_s > at_rest.ask_s
     assert pre_heat.landing_f > at_rest.landing_f + 1.0
 
@@ -555,3 +616,18 @@ def test_a_pre_heat_the_herms_cant_reach_is_left_out_not_a_failure():
     assert fc.sims == 1 and fc.central_f is not None
     judge = model.Judge(brew_, r)
     assert judge.run(157.7, stuck) == (None, math.inf) and not judge.passes(157.7, stuck)
+
+def test_a_case_whose_herms_cant_bring_the_water_up_to_the_rest_goes_over_nothing_there():
+    # The tun's probe, a coil that passes next to nothing, little steel warmed and nothing lost in the hoses: at
+    # BeerSmith's strike the moved water is over the pre-heat at once and MashIn asks, but at the rest it lands under
+    # it and MashIn would wait for ever. The planner takes that case as going over nothing at the rest, rather than
+    # failing, so the check still has an answer.
+    brew_, r = v6c_brew(probe="tun"), rig()
+    box = model.ranges(brew_, r.plant)
+    weak = dict(model.central(box), coil_ua=1.0, tun_share=0.45, transfer_f=0.0)
+    with pytest.raises(model.NeverAsked):
+        model.simulate(brew_, 152.0, weak, r)
+    judge = model.Judge(brew_, r)
+    assert judge.allowance(weak) == 0.0
+    run, score = judge.run(157.7, weak)
+    assert run is not None and score == run.peak_f

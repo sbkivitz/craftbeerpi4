@@ -2,8 +2,8 @@
 
 A recipe imported before CraftBeerPi kept BeerSmith's mash figures has none: the grain weight and the strike water
 it is worked out from are missing, so the strike water box has no USE. And the room's temperature comes from the boil
-kettle's probe, so a probe giving no reading, or one no room has, leaves it unknown. The brewer can give each on Brew
-Day instead:
+kettle's probe, so a probe giving no reading, or one no room has, leaves it unknown. The brewer can give the recipe's
+figures on Brew Day instead:
 
 - POST /step2/strike/recipe (set_recipe) keeps the grain weight (in lb or kg, as the state's mass_unit) and the
   strike water to the mash tun (in its vol_unit) with the loaded recipe, in its mash_numbers, named in typed and taken
@@ -11,9 +11,9 @@ Day instead:
   given again. Figures no brew comes near, and a body without either, are refused. BeerSmith's figures brought later
   by UPDATE from the Recipe Book's import take the place of those given here.
 - Where neither BeerSmith nor Brew Day gives the grain weight, a mash step's own Grain_Kg on Brew Steps stands for it.
-- POST /step2/strike/room (set_room) keeps the room's temperature for the brew day: the room while the probe gives no
-  reading a room can have, so neither "probe" nor "room" is missing then; once the probe reads within that range, its
-  reading is the room and the one given waits aside; null takes it back. A new brew day starts without it.
+- POST /step2/strike/room (set_room) keeps the room's temperature for the brew day, and null takes it back, but the
+  forecast never takes it: the room and the grain are the boil kettle's probe's, and a probe giving no reading, or one
+  no room has, leaves "probe" or "room" missing whatever was given.
 - The HLT keeps the least water that covers its element and coil (cbpi.strike.vessels.least_water: its own min_water
   on Hardware, else 15 % of its capacity, else 3 gal): mash water given here, or HLT water, that would leave it less is
   kept, and the answer's warning says what is left and the least in the box's words; the state warns (hlt_low), as
@@ -322,32 +322,42 @@ def test_brewstarts_volume_set_elsewhere_too_low_is_a_warning_that_blocks_nothin
 
 # ------------------------------------------------------------------ the room's temperature
 
-def test_the_room_given_stands_for_the_room_while_the_probe_gives_no_reading(tmp_path, monkeypatch):
+def test_a_room_given_never_stands_for_the_probe(tmp_path, monkeypatch):
+    # The grain and the room are at the boil kettle's probe, always: a room given on Brew Day is kept, never used.
     b = Brewery(tmp_path, monkeypatch, numbers=BEERSMITH, room=None)
     st = b.state()
     assert (st["miss"], st["misses"]) == ("probe", ["probe"])
+    jobs = len(b.jobs)
     out = b.send("set_room", room=66.0)
     st = out["strike"]
-    assert out["applied"] == {"what": "room", "to": 66.0, "from": None, "used": True}
-    assert (st["miss"], st["misses"]) == (None, [])
+    assert out["applied"] == {"what": "room", "to": 66.0, "from": None, "used": False}
+    assert (st["miss"], st["misses"]) == ("probe", ["probe"]) and len(b.jobs) == jobs
     assert {k: st["inputs"][k] for k in ("room", "room_from", "room_given", "room_probe", "grain")} == \
-        {"room": 66.0, "room_from": "you", "room_given": 66.0, "room_probe": None, "grain": 66.0}
-    assert b.jobs[-1][0]["garage_f"] == 66.0
-
-
-def test_once_the_probe_reads_a_room_again_it_wins_and_the_room_given_waits(tmp_path, monkeypatch):
-    b = Brewery(tmp_path, monkeypatch, numbers=BEERSMITH, room=None)
-    b.state()
-    b.send("set_room", room=66.0)
-    b.room = 64.2
-    st = b.state()
-    assert {k: st["inputs"][k] for k in ("room", "room_from", "room_given", "room_probe")} == \
-        {"room": 64.2, "room_from": "probe", "room_given": 66.0, "room_probe": 64.2}
+        {"room": None, "room_from": "probe", "room_given": None, "room_probe": None, "grain": None}
     b.room = 185.0
     st = b.state()
     assert (st["miss"], st["inputs"]["room"], st["inputs"]["room_from"], st["inputs"]["room_probe"]) == \
-        (None, 66.0, "you", 185.0)
+        ("room", 185.0, "probe", 185.0)
+    b.room = 64.2
+    st = b.state()
+    assert {k: st["inputs"][k] for k in ("room", "room_from", "room_given", "room_probe", "grain")} == \
+        {"room": 64.2, "room_from": "probe", "room_given": None, "room_probe": 64.2, "grain": 64.2}
+    assert b.jobs[-1][0]["garage_f"] == 64.2
 
+
+def test_the_grain_is_the_boil_kettles_probe_less_its_offset_whatever_brewstart_or_brew_day_says(tmp_path, monkeypatch):
+    b = Brewery(tmp_path, monkeypatch, numbers=BEERSMITH, room=66.0)
+    b.strike.cbpi.sensor.find_by_id("bk-probe").props["offset"] = 1.5
+    b.profile[0].props["Grain_Temp"] = 45.0                 # BrewStart's own figure, for its own use
+    st = b.state()
+    assert {k: st["inputs"][k] for k in ("grain", "grain_from", "typed", "room", "room_from")} == \
+        {"grain": 64.5, "grain_from": "probe", "typed": None, "room": 64.5, "room_from": "probe"}
+    assert (b.jobs[-1][0]["grain_given_f"], b.jobs[-1][0]["garage_f"]) == (None, 64.5)
+    out = b.send("set_grain", grain=40.0)
+    assert b.profile[0].props["Grain_Temp"] == 40.0 and out["strike"]["inputs"]["grain"] == 64.5
+    assert out["applied"]["from"] == 45.0
+    b.profile[0].props["Grain_Temp"] = "warm"               # not a figure the forecast reads, so nothing missing
+    assert (b.state()["misses"], b.jobs[-1][0]["grain_given_f"]) == ([], None)
 
 def test_the_room_given_taken_back(tmp_path, monkeypatch):
     b = Brewery(tmp_path, monkeypatch, numbers=BEERSMITH, room=185.0)

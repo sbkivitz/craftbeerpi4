@@ -118,7 +118,7 @@ class StrikeHttpEndpoints:
     async def http_strike_grain(self, request):
         """
         ---
-        description: The grain's temperature - BrewStart's Grain_Temp, or by hand the brew day's figure. null blanks it, and the boil kettle's probe stands for it again. place keeps Brew Day's answer to where the grain spent the night for this brew, as inputs.grain_place shows it - a figure is indoors, and null with place garage the garage; null without place answers nothing, an earlier garage staying and an earlier indoors going.
+        description: The grain's temperature given - BrewStart's Grain_Temp, for BrewStart's own use, or by hand the brew day's figure. null blanks it. The strike water forecast never takes it - the grain is at the boil kettle's probe less its offset, always. place keeps Brew Day's answer to where the grain spent the night for this brew, as inputs.grain_place shows it - a figure is indoors, and null with place garage the garage; null without place answers nothing, an earlier garage staying and an earlier indoors going.
         tags:
         - Step
         parameters:
@@ -211,7 +211,7 @@ class StrikeHttpEndpoints:
     async def http_strike_room(self, request):
         """
         ---
-        description: The room's temperature given on Brew Day for this brew, in the brewery's unit - the room the forecast takes while the boil kettle's probe gives no reading a room can have; once the probe reads within that range again, its reading is the room. null takes it back.
+        description: The room's temperature given on Brew Day for this brew, in the brewery's unit, kept with the brew day; null takes it back. The strike water forecast never takes it - the room and the grain are the boil kettle's probe's, and without a reading a room can have, that is a figure missing (applied.used false).
         tags:
         - Step
         parameters:
