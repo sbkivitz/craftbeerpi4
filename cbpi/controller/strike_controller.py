@@ -364,8 +364,12 @@ class StrikeController:
     #: and the grain weight in force, the strike in use, a reading from the boil kettle's probe, and one a room can have.
     GRAIN_MISSES = ("rest", "mash_water", "grain_weight", "strike", "probe", "room")
     #: How far off the rest the mash may land before a check says so (state check.note, the forecast's landing, and
-    #: grain_check.note, BeerSmith's balance with the probe's grain), by unit: 2 F (1.1 C).
+    #: grain_check.note, BeerSmith's balance with the probe's grain, under the rest), by unit: 2 F (1.1 C).
     CHECK_WITHIN = {"F": 2.0, "C": 1.1}
+    #: How far over the rest the check on the grain lets the mash land before it says so (grain_check.note), by unit:
+    #: 0.5 F (0.3 C). The HERMS heats and never cools, so a mash over its rest stays there, where one under is brought
+    #: up.
+    GRAIN_OVER_WITHIN = {"F": 0.5, "C": 0.3}
     #: Why no landing was kept as the malt went in, as the log says it.
     NOT_LANDED = {"no_answer": "the box had no forecast for the strike water in force",
                   "no_strike": "the strike water in force isn't known"}
@@ -1471,8 +1475,9 @@ class StrikeController:
         the way the grain puts the mash off the rest, "against": "recipe" where the grain is said against BeerSmith's
         own (the strike is BeerSmith's, and the grain is past BeerSmith's own the way the mash would miss), else
         "strike", "landing" and "miss": where BeerSmith's balance lands the mash with this grain and how far off the
-        rest (+ over, - under), "note": whether that is more than `within` off, "within", "adjust": the strike for
-        this grain (ADJUST STRIKE TO), only with the note and before the water moves, "adjusted_for": the grain ADJUST
+        rest (+ over, - under), "note": whether that is more than `within` off the way it misses, "within": {"under":
+        CHECK_WITHIN, "over": GRAIN_OVER_WITHIN}, "adjust": the strike for this grain (ADJUST STRIKE TO), only with the
+        note and before the water moves, "adjusted_for": the grain ADJUST
         was pressed for while its strike is in use (the strike's from "adjusted"), else None}. Where it lacks
         anything, the figures it would work out are None and note false. It never blocks anything: START, NEXT and
         every command take no notice of it."""
@@ -1488,7 +1493,7 @@ class StrikeController:
         checked = self.day.get("checked") if self.day.get("steps") == look.ids else None
         if look.strike["from"] == "adjusted" and isinstance(checked, dict):
             adjusted_for = round(self._to_unit(_number(checked["grain"]), checked.get("unit"), look.unit, "temp"), 1)
-        within = self.CHECK_WITHIN[look.unit]
+        within = dict(under=self.CHECK_WITHIN[look.unit], over=self.GRAIN_OVER_WITHIN[look.unit])
         shown = dict(by="grain", misses=misses, grain=grain, recipe_grain=rg, allows=None, way=None, against=None,
                      landing=None, miss=None, note=False, within=within, adjust=None, adjusted_for=adjusted_for)
         found = self._grain_allows(look)
@@ -1497,14 +1502,16 @@ class StrikeController:
         g, value, allows = found
         rest = look.inputs["rest"]
         miss = g.lands_per * (grain - allows)
-        note = abs(miss) > within + 1e-9
+        # The HERMS heats and never cools: a mash landing over the rest is said far sooner than one landing under.
+        note = miss > within["over"] + 1e-9 if miss > 0 else -miss > within["under"] + 1e-9
         # The way the mash would miss, none where it lands on the rest to the 0.1 the figures are given to.
         way = None if abs(miss) < 0.05 else "under" if miss < 0 else "over"
         against = "recipe" if look.strike["from"] == "beersmith" and rg is not None and (
             way is None or (grain < rg if way == "under" else grain > rg)) else "strike"
         to = self._adjusted(look, grain)
         adjust = to if note and look.phase != "moved" and to is not None and abs(to - value) >= 0.05 else None
-        shown.update(allows=round(allows, 1), way=way, against=against, landing=round(rest + miss, 1), miss=round(miss, 1), note=note, adjust=adjust)
+        shown.update(allows=round(allows, 1), way=way, against=against, landing=round(rest + miss, 1),
+                     miss=round(miss, 1), note=note, adjust=adjust)
         return shown
 
     def _check_shown(self, look):

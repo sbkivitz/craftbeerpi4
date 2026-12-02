@@ -12,8 +12,9 @@ old strike, and only that. The LOG says a mash water or grain weight changed in 
 wherever it was changed. Each test fails on 4.7.7.post94; those of the pre-heat's figure, the malt question, the
 check's 2 F and its planner short of the rest on post95 too. The check on the grain (the state's grain_check) is
 BeerSmith's own strike sum with the grain at the boil kettle's probe: it says so only where the grain puts the mash
-more than 2 F off the rest, offers the strike for this grain (ADJUST STRIKE TO, do "adjust", tagged "check" with the
-grain it was for) before the water moves, and takes no notice of the forecast; those tests fail on post97.
+more than 2 F under the rest or 0.5 F over it (the HERMS heats and never cools), offers the strike for this grain
+(ADJUST STRIKE TO, do "adjust", tagged "adjusted" with the grain it was for) before the water moves, and takes no notice
+of the forecast; those tests fail on post97, and those of the 0.5 F over on post98.
 """
 
 import asyncio
@@ -544,13 +545,17 @@ def test_the_strike_for_the_grain_is_beersmiths_sum_with_the_probes_grain():
 @pytest.mark.parametrize("garage, note, use, landing, way", [(72.0, False, None, 152.0, None),
                                                             (60.0, False, None, 150.8, "under"),
                                                             (40.0, True, 167.2, 148.9, "under"),
+                                                            (77.0, False, None, 152.5, "over"),
+                                                            (78.0, True, 163.0, 152.6, "over"),
                                                             (96.0, True, 161.0, 154.3, "over")],
-                         ids=["as-beersmith", "cool", "cold", "hot"])
+                         ids=["as-beersmith", "cool", "cold", "warm-within", "warm", "hot"])
 def test_the_grain_check_says_so_only_over_two_degrees(tmp_path, monkeypatch, garage, note, use, landing, way):
     check = goldilocks(tmp_path, monkeypatch, garage).get_state()["grain_check"]
+    # 2 F under, but only 0.5 F over: the HERMS heats and never cools, so a mash over its rest stays there. 78 F grain
+    # lands the mash 0.6 F over, far less than 60 F grain lands it under, and only it is said.
     assert check == dict(by="grain", misses=[], grain=garage, recipe_grain=72.0, allows=72.0, way=way,
-                         against="recipe", landing=landing, miss=round(landing - 152.0, 1), note=note, within=2.0,
-                         adjust=use, adjusted_for=None)
+                         against="recipe", landing=landing, miss=round(landing - 152.0, 1), note=note,
+                         within={"under": 2.0, "over": 0.5}, adjust=use, adjusted_for=None)
 
 
 def test_the_forecast_never_moves_the_grain_check(tmp_path, monkeypatch):
@@ -559,6 +564,16 @@ def test_the_forecast_never_moves_the_grain_check(tmp_path, monkeypatch):
     helper = answered(goldilocks(tmp_path, monkeypatch, 72.0), 166.0, 149.6, strike="163.7")
     check = helper.get_state(helper.update())["grain_check"]
     assert (check["landing"], check["note"], check["adjust"]) == (152.0, False, None)
+
+
+def test_a_strike_typed_a_little_hot_is_said_once_the_mash_would_land_half_a_degree_over(tmp_path, monkeypatch):
+    # 164.5 F typed allows for grain at 64.8 F: with 72 F grain the mash lands 0.7 F over, said with the strike for it,
+    # BeerSmith's 163.7 F; 163.9 F lands it 0.2 F over, quiet.
+    check = goldilocks(tmp_path, monkeypatch, 72.0, ready=164.5).get_state()["grain_check"]
+    assert (check["way"], check["against"], check["miss"], check["note"], check["adjust"]) == (
+        "over", "strike", 0.7, True, 163.7)
+    check = goldilocks(tmp_path, monkeypatch, 72.0, ready=163.9).get_state()["grain_check"]
+    assert (check["way"], check["miss"], check["note"], check["adjust"]) == ("over", 0.2, False, None)
 
 
 def test_a_strike_not_beersmiths_is_checked_against_the_grain_it_allows_for(tmp_path, monkeypatch):
