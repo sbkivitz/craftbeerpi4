@@ -41,7 +41,7 @@ not all of it.
 
 __all__ = ["strike_temperature", "StrikeInputs", "GRAIN_SPECIFIC_HEAT", "WATER_SPECIFIC_HEAT", "BEERSMITH_MALT_HEAT",
            "BEERSMITH_GRAIN_VOLUME", "steel_counted", "steel_warmed", "dough_in_temperature", "dough_in_limits",
-           "beersmith_strike", "follows_beersmith"]
+           "beersmith_strike", "follows_beersmith", "GrainSum", "grain_sum"]
 
 import math
 
@@ -297,6 +297,76 @@ def beersmith_strike(numbers, unit):
         return None
     value = _in_unit(_finite(numbers.get("infuse_temp_c")), unit)
     return None if value is None else round(value, 1)
+
+
+# -- The strike for the grain as it is today ---------------------------------------------------------------------
+#
+# BeerSmith's strike assumes a grain temperature (GRAIN_TEMP, the recipe's grain_temp_c). The grain is really at the
+# boil kettle's probe less its offset, so the strike that suits it is BeerSmith's own sum above with that grain in
+# its place, everything else as it was:
+#
+#     S(Tg) = R + [c G (R - Tg) + Cs (R - Tt)] / W = A - k Tg,   k = c G / W,   A = R + [c G R + Cs (R - Tt)] / W
+#
+# So it moves only with the grain: S(probe) = S_bs + k (Tg_bs - Tg_probe), k = 0.38 G / W with G in kg and W in
+# litres, 0.182 / r with r in qt/lb (Palmer's rounder 0.2 / r takes the grain at 0.42 cal/g C, not BeerSmith's 0.38).
+# Inverted, the grain temperature a strike S allows for is (A - S) / k. And with grain at Tg in place of the one the
+# strike allows for, BeerSmith's balance lands the mash c G (Tg - Tg_s) / (W + c G + Cs) off the rest, W, c G and Cs
+# all at the one temperature it lands at.
+#
+# W and G are the mash water and grain weight in force. Cs and Tt: with BeerSmith's strike, the steel it counted
+# (steel_counted) at its tun temperature; without it, or where that can't be worked out, the Hardware page's whole
+# mash tun at the room's temperature, else none.
+
+class GrainSum(object):
+    """BeerSmith's strike sum for the figures in force, as a function of the grain's temperature (see above):
+    strike(tg), grain_for(strike) and miss(strike, tg), all in one temperature unit. recipe_grain is BeerSmith's own
+    grain temperature in that unit, or None."""
+
+    __slots__ = ("rest", "base", "per", "lands_per", "recipe_grain")
+
+    def __init__(self, rest, base, per, lands_per, recipe_grain):
+        self.rest, self.base, self.per, self.lands_per, self.recipe_grain = rest, base, per, lands_per, recipe_grain
+
+    def strike(self, grain):
+        """The strike that lands the mash on the rest with the grain at `grain`."""
+        return self.base - self.per * grain
+
+    def grain_for(self, strike):
+        """The grain temperature `strike` allows for."""
+        return (self.base - strike) / self.per
+
+    def miss(self, strike, grain):
+        """How far off the rest the mash lands, + over, - under, with strike `strike` and the grain at `grain`."""
+        return self.lands_per * (grain - self.grain_for(strike))
+
+
+def grain_sum(numbers, unit, rest, water_l=None, grain_kg=None, tun=None):
+    """The GrainSum for a recipe's mash_numbers in `unit`: the mash water in force `water_l` (else infuse_l), the
+    grain weight in force `grain_kg` (else grain_kg), the rest `rest` (MashIn's Temp, in `unit`), and `tun`, (kg of
+    water, its temperature in `unit`), the Hardware page's whole mash tun at the room's temperature, for a recipe
+    without BeerSmith's strike or whose steel can't be worked out. None without a mash water, a grain weight or a
+    rest."""
+    numbers = numbers if isinstance(numbers, dict) else {}
+    rest = _finite(rest)
+    water = _positive(water_l) if water_l is not None else _positive(numbers.get("infuse_l"))
+    grain = _positive(grain_kg) if grain_kg is not None else _positive(numbers.get("grain_kg"))
+    if rest is None or water is None or grain is None:
+        return None
+    steel, tun_t = None, None
+    if _finite(numbers.get("infuse_temp_c")) is not None:
+        steel, tun_t = steel_counted(numbers), _in_unit(_finite(numbers.get("tun_temp_c")), unit)
+        if steel is not None and steel > 0 and tun_t is None:
+            steel = None
+    if steel is None:
+        ok = tun and _finite(tun[0]) is not None and _finite(tun[1]) is not None and tun[0] >= 0
+        steel, tun_t = (float(tun[0]), float(tun[1])) if ok else (0.0, rest)
+    if tun_t is None or rest - tun_t <= 0:
+        # A tun at or above the rest takes no heat from the water.
+        steel, tun_t = 0.0, rest
+    heat = BEERSMITH_MALT_HEAT * grain
+    return GrainSum(rest=rest, base=rest + (heat * rest + steel * (rest - tun_t)) / water, per=heat / water,
+                    lands_per=heat / (water + heat + steel),
+                    recipe_grain=_in_unit(_finite(numbers.get("grain_temp_c")), unit))
 
 
 def follows_beersmith(value, old_numbers, new_numbers, unit):

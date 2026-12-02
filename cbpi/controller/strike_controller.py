@@ -1,6 +1,11 @@
-"""The strike water helper on the server: USE for the loaded recipe, its forecasts, and the commands the brew-day
-screen sends (GET and POST /step2/strike, its water, grain, recipe figure and room writes, and a forecast for any
-strike).
+"""The strike water helper on the server: USE for the loaded recipe, its forecasts, the check on the strike in use
+for the grain as it is today, and the commands the brew-day screen sends (GET and POST /step2/strike, its water,
+grain, recipe figure and room writes, and a forecast for any strike).
+
+The check on the grain (the state's grain_check) is BeerSmith's own strike sum with the grain at the boil kettle's
+probe less its offset in place of the recipe's (cbpi.api.strike.grain_sum): where the grain would put the mash more
+than 2 F (1.1 C) off the rest, it says so and gives the strike for this grain, which ADJUST STRIKE TO (POST
+/step2/strike, do "adjust") sets. The state's check is still the forecast's, for the brew-day screens that read it.
 
 The model (cbpi.strike.model) runs in a worker process of its own (cbpi.strike.worker), at low priority, never in the
 control loop. This controller looks at the numbers about once a real second: the recipe's (kept by its import, in
@@ -15,7 +20,7 @@ Every temperature the screen sees and sends is in the brewery's unit (TEMP_UNIT)
 Volume_Unit, masses in lb or kg. The model works in F, gallons and kg; this controller converts at its edges.
 
 The brew day's own figures (the HLT's water, the grain's temperature and the room's by hand, the strike water before
-the first USE, and where each USE wrote its figure) and the last answer are kept in config/strike_day.json with the
+the first USE, and where each USE or ADJUST wrote its figure, with the grain ADJUST was for) and the last answer are kept in config/strike_day.json with the
 recipe's step ids: loading a recipe, the same one included, starts a new brew day.
 
 For the Figures page: as the malt goes in, the forecast for the strike in force is kept in
@@ -48,7 +53,7 @@ from cbpi.api import clock, level_warnings, readings
 from cbpi.api.persist import atomic_write_json
 from cbpi.api.step import StepState
 from cbpi.api.strike import (BEERSMITH_MALT_HEAT, beersmith_strike, dough_in_limits, dough_in_temperature,
-                             steel_warmed)
+                             grain_sum, steel_warmed)
 from cbpi.controller.step_controller import StepController
 from cbpi.extension.hltpump import kettle_roles
 from cbpi.strike import landings, model, vessels
@@ -316,7 +321,8 @@ class StrikeController:
     SAME = 0.05
     #: How far the room may move before USE is worked out again.
     ROOM_SAME = {"F": 0.5, "C": 0.3}
-    #: A room or a grain temperature the forecast can use, as COMPARE PROBES judges a room's reading.
+    #: A room or a grain temperature the check on the grain and the forecast can use, as COMPARE PROBES judges a room's
+    #: reading.
     ROOM_RANGE = {"F": (35.0, 120.0), "C": (1.5, 49.0)}
     #: BeerSmith's mash figures a recipe can lack (its mash_numbers' lacks), all of them for one imported without.
     ALL_LACKS = ("grain", "water", "tun", "infuse_temp", "grain_temp", "tun_temp")
@@ -350,11 +356,15 @@ class StrikeController:
     FIT_RETRY_S = 600.0
     #: Real seconds a fit may take before it is set going again.
     FIT_TIMEOUT_S = 3600.0
-    #: The strikes the brew day keeps, each {"value", "unit"}: the last figure USE wrote (checked, for the strike's
-    #: "check"), a strike set once the water has moved (after, which moves only MashIn's pre-heat), and by hand the
-    #: HLT's target last seen before the move (hand).
+    #: The strikes the brew day keeps, each {"value", "unit"}: the last figure USE or ADJUST wrote (checked, for the
+    #: strike's "check", or with ADJUST's the grain it was for, "grain", its "adjusted"), a strike set once the water has moved (after,
+    #: which moves only MashIn's pre-heat), and by hand the HLT's target last seen before the move (hand).
     DAY_STRIKES = ("checked", "after", "hand")
-    #: How far the check's landing may be from the rest before it says so (state check.note), by unit: 2 F (1.1 C).
+    #: What the check on the grain can lack, in the order grain_check.misses names them: MashIn's rest, the mash water
+    #: and the grain weight in force, the strike in use, a reading from the boil kettle's probe, and one a room can have.
+    GRAIN_MISSES = ("rest", "mash_water", "grain_weight", "strike", "probe", "room")
+    #: How far off the rest the mash may land before a check says so (state check.note, the forecast's landing, and
+    #: grain_check.note, BeerSmith's balance with the probe's grain), by unit: 2 F (1.1 C).
     CHECK_WITHIN = {"F": 2.0, "C": 1.1}
     #: Why no landing was kept as the malt went in, as the log says it.
     NOT_LANDED = {"no_answer": "the box had no forecast for the strike water in force",
@@ -710,8 +720,8 @@ class StrikeController:
         it counted that the moved water warms (steel_warmed), else the Hardware page's whole mash tun.
 
         strike: {"value", "from", "beersmith", "stale", "mashin", "asked", "stall", "range", "balance"}. from is
-        "beersmith" (BeerSmith's figure, to 0.1), "rest" (no BeerSmith figure, and the first rest), "check" (what USE
-        wrote, still there) or "yours". mashin, the dough-in MashIn's pre-heat for it (dough_in_temperature): with
+        "beersmith" (BeerSmith's figure, to 0.1), "rest" (no BeerSmith figure, and the first rest), "adjusted" (what
+        ADJUST STRIKE TO wrote for the grain, still there), "check" (what USE wrote, still there) or "yours". mashin, the dough-in MashIn's pre-heat for it (dough_in_temperature): with
         BeerSmith's strike, the strike less BeerSmith's allowance for the steel the moved water warms; without it, the
         strike less the allowance for the Hardware page's whole mash tun at the room's temperature, only where that is
         over the rest; None where MashIn heats to its own Temp (or its Grain_Sensor strike)."""
@@ -726,14 +736,12 @@ class StrikeController:
         elif bs is None and rest is not None and abs(value - rest) < 0.05:
             source = "rest"
         elif checked is not None and abs(value - checked) < 0.05:
-            source = "check"
+            kept = self.day.get("checked") if self.day.get("steps") == L.ids else None
+            source = "adjusted" if isinstance(kept, dict) and _number(kept.get("grain")) is not None else "check"
         else:
             source = "yours"
         mi = L.mi
-        water_l = infuse_l
-        if water_l is None and mi is not None:
-            own = _number(_prop(mi, "Mash_Water"))
-            water_l = own if own is not None and own > 0 else None
+        water_l = self._water_in_force(infuse_l, mi)
         has_bs = numbers is not None and _number(numbers.get("infuse_temp_c")) is not None
         whole = None if mt_figure is None else mt_figure["kg"] * mt_figure["specific_heat"]
         if has_bs:
@@ -772,6 +780,15 @@ class StrikeController:
                      mashin=mashin, asked=asked, stall=stall,
                      range=None if limits is None else [round(limits[0], 1), round(limits[1], 1)], balance=balance)
         return shown, steel
+
+    @staticmethod
+    def _water_in_force(infuse_l, mi):
+        """The mash water in force, litres: the recipe's (mash_numbers' infuse_l), else the dough-in MashIn's own
+        Mash_Water, else None."""
+        if infuse_l is not None or mi is None:
+            return infuse_l
+        own = _number(_prop(mi, "Mash_Water"))
+        return own if own is not None and own > 0 else None
 
     def _look(self):
         """Everything worked out from what CraftBeerPi holds now, for the state, the decisions and the commands."""
@@ -961,6 +978,15 @@ class StrikeController:
 
         # The strike in use, where it came from, and what the dough-in MashIn heats the moved water to for it.
         L.strike, L.steel = self._strike_found(L, numbers, rest, room, mt_figure, typed_figures, infuse_l, grain_kg)
+        # BeerSmith's strike sum for the figures in force, for the check on the grain: the mash water and grain weight
+        # in force, and where BeerSmith's steel can't be worked out, the mash tun's whole steel at the room's.
+        tun = None if L.tun_now is None or room is None else (L.tun_now[0] * L.tun_now[1], room)
+        water_now = self._water_in_force(infuse_l, L.mi)
+        L.grain_sum = grain_sum(numbers, unit, rest, water_l=water_now, grain_kg=grain_kg, tun=tun)
+        L.grain_misses = [name for name, missing in (
+            ("rest", rest is None), ("mash_water", water_now is None or water_now <= 0),
+            ("grain_weight", grain_kg is None or grain_kg <= 0), ("strike", L.strike["value"] is None),
+            ("probe", probe_room is None), ("room", probe_room is not None and not probe_usable)) if missing]
 
         L.rig = dict(through_coil=setup["through_coil"], still_probe=setup["still_probe"])
         L.guesses = None
@@ -1406,8 +1432,80 @@ class StrikeController:
             miss=miss, misses=list(look.misses) or ([miss] if miss else []), warnings=list(look.warnings),
             was=was, working=working,
             failed=None if self.failed is None else dict(at=self.failed["at"], detail=self.failed["detail"]),
-            answer=self._answer_shown(look, was), strike=dict(look.strike), check=self._check_shown(look))
+            answer=self._answer_shown(look, was), strike=dict(look.strike), check=self._check_shown(look),
+            grain_check=self._grain_check_shown(look))
         return state
+
+    def _grain_allows(self, look):
+        """(the GrainSum, the strike in use, the grain temperature it allows for) for the check on the grain and ADJUST,
+        or None without a strike in use or the figures BeerSmith's sum needs. BeerSmith's own strike, for BeerSmith's own
+        figures, allows for BeerSmith's own grain temperature; any other strike (the brewer's, an adjusted one, BeerSmith's
+        for figures since changed, the rest) for the one the sum gives back for it."""
+        g, value = look.grain_sum, (look.strike or {}).get("value")
+        if g is None or value is None:
+            return None
+        shown = look.strike
+        if shown["from"] == "beersmith" and not shown["stale"] and g.recipe_grain is not None:
+            return g, value, g.recipe_grain
+        return g, value, g.grain_for(value)
+
+    def _adjusted(self, look, grain):
+        """The strike for the grain at `grain` (in the brewery's unit): the strike in use plus BeerSmith's sum's change
+        for the grain, within the range the strike takes (dough_in_limits), to 0.1. None without the figures."""
+        found = self._grain_allows(look)
+        if found is None:
+            return None
+        g, value, allows = found
+        to = value + g.per * (allows - grain)
+        span = look.strike.get("range")
+        if span:
+            to = min(span[1], max(span[0], to))
+        return round(to, 1)
+
+    def _grain_check_shown(self, look):
+        """The check on the strike in use for the grain as it is today (the state's grain_check), from BeerSmith's
+        own strike sum (cbpi.api.strike.grain_sum), never the forecast; None with no recipe's steps. {"by": "grain",
+        "misses": what it lacks, in GRAIN_MISSES' order (empty when it can check), "grain": the boil kettle's probe
+        less its offset, where a room can have it, "recipe_grain": BeerSmith's own grain temperature (the recipe's
+        GRAIN_TEMP) or None, "allows": the grain temperature the strike in use allows for, "way": "under" or "over",
+        the way the grain puts the mash off the rest, "against": "recipe" where the grain is said against BeerSmith's
+        own (the strike is BeerSmith's, and the grain is past BeerSmith's own the way the mash would miss), else
+        "strike", "landing" and "miss": where BeerSmith's balance lands the mash with this grain and how far off the
+        rest (+ over, - under), "note": whether that is more than `within` off, "within", "adjust": the strike for
+        this grain (ADJUST STRIKE TO), only with the note and before the water moves, "adjusted_for": the grain ADJUST
+        was pressed for while its strike is in use (the strike's from "adjusted"), else None}. Where it lacks
+        anything, the figures it would work out are None and note false. It never blocks anything: START, NEXT and
+        every command take no notice of it."""
+        if not look.ids:
+            return None
+        g = look.grain_sum
+        misses = list(look.grain_misses)
+        if not misses and g is None:
+            misses = ["mash_water"]
+        rg = None if g is None or g.recipe_grain is None else round(g.recipe_grain, 1)
+        grain = None if "probe" in misses or "room" in misses else look.inputs["grain"]
+        adjusted_for = None
+        checked = self.day.get("checked") if self.day.get("steps") == look.ids else None
+        if look.strike["from"] == "adjusted" and isinstance(checked, dict):
+            adjusted_for = round(self._to_unit(_number(checked["grain"]), checked.get("unit"), look.unit, "temp"), 1)
+        within = self.CHECK_WITHIN[look.unit]
+        shown = dict(by="grain", misses=misses, grain=grain, recipe_grain=rg, allows=None, way=None, against=None,
+                     landing=None, miss=None, note=False, within=within, adjust=None, adjusted_for=adjusted_for)
+        found = self._grain_allows(look)
+        if misses or found is None:
+            return shown
+        g, value, allows = found
+        rest = look.inputs["rest"]
+        miss = g.lands_per * (grain - allows)
+        note = abs(miss) > within + 1e-9
+        # The way the mash would miss, none where it lands on the rest to the 0.1 the figures are given to.
+        way = None if abs(miss) < 0.05 else "under" if miss < 0 else "over"
+        against = "recipe" if look.strike["from"] == "beersmith" and rg is not None and (
+            way is None or (grain < rg if way == "under" else grain > rg)) else "strike"
+        to = self._adjusted(look, grain)
+        adjust = to if note and look.phase != "moved" and to is not None and abs(to - value) >= 0.05 else None
+        shown.update(allows=round(allows, 1), way=way, against=against, landing=round(rest + miss, 1), miss=round(miss, 1), note=note, adjust=adjust)
+        return shown
 
     def _check_shown(self, look):
         """CraftBeerPi's forecast as a check on the strike in use: {"landing": where the mash lands in the central
@@ -1482,21 +1580,30 @@ class StrikeController:
                     numbers={k: v for k, v in answer["numbers"].items() if k != "key"} if answer else None)
 
     async def strike(self, body):
-        """The strike in use (POST /step2/strike): USE or BACK TO, or the brewer's own strike (set) and BeerSmith's
-        again (beersmith). Returns {"applied", "strike"}; raises StrikeRefused.
+        """The strike in use (POST /step2/strike): ADJUST STRIKE TO, USE or BACK TO, or the brewer's own strike (set)
+        and BeerSmith's again (beersmith). Returns {"applied", "strike"}; raises StrikeRefused.
 
-        USE takes the old box's USE (any figure from the rest to it) or the check's (check.use, the strike that lands
-        the mash on the rest in the central case), and is tagged "check" while it holds. set and beersmith write as
-        USE does before the water moves; once it has moved they are kept for the brew day, and only the dough-in
-        MashIn's pre-heat moves (set_preheat). From the ask for the malt on they are refused, 409 asked."""
+        adjust sets the strike for the grain at `grain` (the screen's figure, the boil kettle's probe less its offset):
+        the strike in use moved by BeerSmith's sum for the grain (_adjusted, grain_check's adjust), refused as
+        adjust_changed where `temp` isn't that figure any more, as the mash water, the grain weight or the strike moved
+        since. It writes as USE does, and the strike is tagged "adjusted" while it holds, the grain kept with it
+        (grain_check's adjusted_for).
+        USE takes the old box's USE (any figure from the rest to it) or the check's (check.use, the strike
+        that lands the mash on the rest in the forecast's central case), and is tagged "check" too.
+        set and beersmith write as USE does before the water moves; once it has moved they are kept for the brew day,
+        and only the dough-in MashIn's pre-heat moves (set_preheat). From the ask for the malt on they are refused, 409
+        asked; adjust, USE and BACK TO from the move on, 409 moved."""
         if not isinstance(body, dict):
             raise StrikeRefused(400, "bad_body", detail="Send a JSON object: {\"do\", \"temp\", \"steps\"}.")
         do, temp, steps = body.get("do"), _number(body.get("temp")), body.get("steps")
-        if do not in ("use", "back", "set", "beersmith") or (temp is None and do != "beersmith") \
-                or not _id_list(steps) or (do == "use" and not isinstance(body.get("plan"), str)):
-            raise StrikeRefused(400, "bad_body", detail="do must be use, back, set or beersmith, temp a number (but "
-                                                        "for beersmith), steps the recipe's step ids, and for USE "
-                                                        "plan its plan id.")
+        grain = _number(body.get("grain"))
+        if do not in ("adjust", "use", "back", "set", "beersmith") or (temp is None and do != "beersmith") \
+                or not _id_list(steps) or (do == "use" and not isinstance(body.get("plan"), str)) \
+                or (do == "adjust" and grain is None):
+            raise StrikeRefused(400, "bad_body", detail="do must be adjust, use, back, set or beersmith, temp a number "
+                                                        "(but for beersmith), steps the recipe's step ids, for "
+                                                        "adjust grain the grain's temperature, and for USE plan its "
+                                                        "plan id.")
         look = self.update()
         if do in ("set", "beersmith"):
             return await self._set_strike(look, do, temp, steps)
@@ -1509,6 +1616,20 @@ class StrikeController:
             raise StrikeRefused(409, "off", why=look.off, strike=self.get_state(look))
         if look.phase == "moved":
             raise StrikeRefused(409, "moved", strike=self.get_state(look))
+        if do == "adjust":
+            low, high = self.ROOM_RANGE[look.unit]
+            if not low <= grain <= high:
+                raise StrikeRefused(400, "bad_body", detail="grain must be a temperature a room can have, %g to %g."
+                                                            % (low, high))
+            grain = round(grain, 1)
+            to = self._adjusted(look, grain)
+            if to is None:
+                raise StrikeRefused(409, "missing", miss=self._miss(look) or "recipe", strike=self.get_state(look))
+            if abs(round(temp, 1) - to) > 0.05:
+                # The figures BeerSmith's sum works from moved since the card showed its strike for this grain.
+                raise StrikeRefused(409, "adjust_changed", to=to, strike=self.get_state(look))
+            applied = await self._apply_strike(look, do, to, grain=grain)
+            return dict(applied=applied, strike=self.get_state(self.update()))
         if do == "use":
             miss = self._miss(look)
             if miss is not None:
@@ -1593,7 +1714,7 @@ class StrikeController:
             withdraw(si.id, "malt")
         return True
 
-    async def _apply_strike(self, look, do, to):
+    async def _apply_strike(self, look, do, to, grain=None):
         unit, si, bs = look.unit, look.si, look.bs
         before = look.inputs["planned"]
         changed = []
@@ -1626,7 +1747,7 @@ class StrikeController:
         else:
             await self.cbpi.kettle.set_target_temp(look.hlt.id, to)
             changed.append("hlt")
-        if do == "use":
+        if do in ("use", "adjust"):
             if self.day.get("was") is None:
                 self.day["was"] = None if before is None else {"value": before, "unit": unit}
             # Where this USE wrote its figure, and the figure, so the Recipe Book can tell it from one typed over it
@@ -1634,6 +1755,8 @@ class StrikeController:
             kept = [u for u in self.day.get("used") or [] if (u["step"], u["prop"]) not in wrote]
             self.day["used"] = kept + [dict(step=sid, prop=prop, value=to, unit=unit) for sid, prop in wrote] or None
             self.day["checked"] = {"value": to, "unit": unit}
+            if do == "adjust":
+                self.day["checked"]["grain"] = grain
         elif do == "back":
             self.day["was"] = None
             self.day["used"] = None
@@ -1643,7 +1766,10 @@ class StrikeController:
             self.day["checked"] = None
         self._save_day()
         u = "°" + unit
-        if do in ("set", "beersmith"):
+        if do == "adjust":
+            said = "Strike adjusted to %.1f %s for %.1f %s grain%s" % (
+                to, u, grain, u, "" if before is None else ", was %.1f %s" % (before, u))
+        elif do in ("set", "beersmith"):
             said = ("Strike back to BeerSmith's %.1f %s" % (to, u) if do == "beersmith"
                     else "Strike set to %.1f %s%s" % (to, u, "" if before is None else ", was %.1f %s" % (before, u)))
         elif si is not None:

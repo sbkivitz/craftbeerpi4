@@ -10,7 +10,10 @@ the water has moved, and gives CraftBeerPi's forecast as a check (the state's ch
 off the rest and never blocks anything. An UPDATE import moves a BrewStart's Ready_Temp that still holds BeerSmith's
 old strike, and only that. The LOG says a mash water or grain weight changed in the strike water card's words,
 wherever it was changed. Each test fails on 4.7.7.post94; those of the pre-heat's figure, the malt question, the
-check's 2 F and its planner short of the rest on post95 too.
+check's 2 F and its planner short of the rest on post95 too. The check on the grain (the state's grain_check) is
+BeerSmith's own strike sum with the grain at the boil kettle's probe: it says so only where the grain puts the mash
+more than 2 F off the rest, offers the strike for this grain (ADJUST STRIKE TO, do "adjust", tagged "check" with the
+grain it was for) before the water moves, and takes no notice of the forecast; those tests fail on post97.
 """
 
 import asyncio
@@ -517,6 +520,113 @@ def test_the_check_offers_nothing_after_the_move(tmp_path, monkeypatch):
     helper = brew(tmp_path, monkeypatch, bs_status=StepState.DONE, mi_status=StepState.ACTIVE, room=72.0)
     check = answered(helper, 159.4, 149.6).get_state(helper.update())["check"]
     assert check["note"] is True and check["use"] is None
+
+
+def goldilocks(tmp_path, monkeypatch, garage, ready=163.7, **kw):
+    """Craftbeerpi Goldilocks Pale Ale (21 lb at 72 F, 8.64 gal, BeerSmith's 163.7 F) with the boil kettle's probe,
+    the grain's, at `garage`."""
+    return brew(tmp_path, monkeypatch, numbers=GOLDILOCKS, ready=ready, room=garage, **kw)
+
+
+def test_the_strike_for_the_grain_is_beersmiths_sum_with_the_probes_grain():
+    # BeerSmith's own sum, the grain at 40 F in place of its 72 F: 163.7 + 0.38 x 9.525 kg / 32.687 L x 32 F. In
+    # qt/lb that is 0.182 / r, r 1.65.
+    g = bs.grain_sum(GOLDILOCKS, "F", 152.0)
+    assert g.strike(72.0) == pytest.approx(163.7, abs=0.01) and g.grain_for(163.7) == pytest.approx(72.0, abs=0.1)
+    assert g.strike(40.0) == pytest.approx(163.7 + 0.38 * 9.525432 / 32.687031 * 32, abs=0.01)
+    assert g.per * (32.687031 / 0.946352946) / (9.525432 / 0.45359237) == pytest.approx(0.182, abs=0.001)
+    c = bs.grain_sum(GOLDILOCKS, "C", 66.6667)
+    assert c.strike(22.2222) == pytest.approx(73.1667, abs=0.01) and c.per == pytest.approx(g.per)
+    # BeerSmith's balance lands the mash c G (Tg - Tg_s) / (W + c G + Cs) off the rest: 3.1 F under at 40 F.
+    assert g.miss(163.7, 40.0) == pytest.approx(-3.09, abs=0.01)
+
+
+@pytest.mark.parametrize("garage, note, use, landing, way", [(72.0, False, None, 152.0, None),
+                                                            (60.0, False, None, 150.8, "under"),
+                                                            (40.0, True, 167.2, 148.9, "under"),
+                                                            (96.0, True, 161.0, 154.3, "over")],
+                         ids=["as-beersmith", "cool", "cold", "hot"])
+def test_the_grain_check_says_so_only_over_two_degrees(tmp_path, monkeypatch, garage, note, use, landing, way):
+    check = goldilocks(tmp_path, monkeypatch, garage).get_state()["grain_check"]
+    assert check == dict(by="grain", misses=[], grain=garage, recipe_grain=72.0, allows=72.0, way=way,
+                         against="recipe", landing=landing, miss=round(landing - 152.0, 1), note=note, within=2.0,
+                         adjust=use, adjusted_for=None)
+
+
+def test_the_forecast_never_moves_the_grain_check(tmp_path, monkeypatch):
+    # The rig's mash probe at the coil's outlet once had the forecast's landing 2.4 F low for Goldilocks: the check is
+    # BeerSmith's sum, whatever the forecast says.
+    helper = answered(goldilocks(tmp_path, monkeypatch, 72.0), 166.0, 149.6, strike="163.7")
+    check = helper.get_state(helper.update())["grain_check"]
+    assert (check["landing"], check["note"], check["adjust"]) == (152.0, False, None)
+
+
+def test_a_strike_not_beersmiths_is_checked_against_the_grain_it_allows_for(tmp_path, monkeypatch):
+    # 170 F typed allows for grain at 15.1 F, so 60 F grain lands the mash 4.3 F over: warmer than the strike allows
+    # for, and the strike for 60 F grain is BeerSmith's sum's, 165.0 F.
+    check = goldilocks(tmp_path, monkeypatch, 60.0, ready=170.0).get_state()["grain_check"]
+    assert (check["allows"], check["against"], check["miss"], check["note"], check["adjust"]) == (
+        15.1, "strike", 4.3, True, 165.0)
+    # Without BeerSmith's figures the strike at the rest allows for grain at the rest: 60 F grain is far colder.
+    helper = brew(tmp_path, monkeypatch, numbers={"grain_kg": 9.07, "infuse_l": 30.0, "lacks": ["infuse_temp"]},
+                  ready=152.0, room=60.0)
+    check = helper.get_state()["grain_check"]
+    assert (check["recipe_grain"], check["allows"], check["against"], check["note"], check["adjust"]) == (
+        None, 152.0, "strike", True, 162.6)
+
+
+def test_the_grain_check_says_what_it_lacks_in_order(tmp_path, monkeypatch):
+    # Nothing but the steps: no rest, no mash water or grain weight, no strike, and no reading from the boil kettle.
+    helper = brew(tmp_path, monkeypatch, numbers={"lacks": list(StrikeController.ALL_LACKS)}, ready="",
+                  mi_props={"Temp": ""})
+    check = helper.get_state()["grain_check"]
+    assert check["misses"] == ["rest", "mash_water", "grain_weight", "strike", "probe"]
+    assert (check["grain"], check["recipe_grain"], check["note"], check["adjust"], check["landing"], check["way"]) == (
+        None, None, False, None, None, None)
+    # Goldilocks with the boil kettle's probe reading what no room has, and with no reading at all.
+    state = goldilocks(tmp_path, monkeypatch, 150.0).get_state()
+    check = state["grain_check"]
+    assert check["misses"] == ["room"] and "room" in state["misses"]
+    assert (check["grain"], check["recipe_grain"], check["note"], check["adjust"]) == (None, 72.0, False, None)
+    assert goldilocks(tmp_path, monkeypatch, None).get_state()["grain_check"]["misses"] == ["probe"]
+
+
+def test_adjust_sets_the_strike_for_the_grain_tagged_adjusted_with_the_grain(tmp_path, monkeypatch, caplog):
+    helper = goldilocks(tmp_path, monkeypatch, 40.0)
+    with caplog.at_level("INFO", logger="cbpi.controller.strike_controller"):
+        out = send(helper, do="adjust", temp=167.2, grain=40.0)
+    start = helper.cbpi.step.profile[0]
+    assert start.props["Ready_Temp"] == 167.2 and start.instance.calls == [167.2]
+    assert out["applied"]["do"] == "adjust" and out["applied"]["to"] == 167.2 and out["applied"]["from"] == 163.7
+    assert "Strike adjusted to 167.2 °F for 40.0 °F grain, was 163.7 °F" in [r.getMessage() for r in caplog.records]
+    assert out["strike"]["strike"]["from"] == "adjusted"
+    check = out["strike"]["grain_check"]
+    assert (check["note"], check["adjust"], check["adjusted_for"], check["against"]) == (False, None, 40.0, "strike")
+    # The grain warming since, the strike adjusted for 40 F grain still holds within 2 F.
+    helper.cbpi.sensor.get_sensor_value = lambda sensor_id: {"value": 45.0, "age": 1.0, "max_age": 60.0}
+    check = helper.get_state(helper.update())["grain_check"]
+    assert (check["grain"], check["note"], check["adjusted_for"]) == (45.0, False, 40.0)
+    # BACK TO and BeerSmith's again forget the grain it was for.
+    send(helper, do="beersmith")
+    check = helper.get_state(helper.update())["grain_check"]
+    assert check["adjusted_for"] is None and strike_of(helper)["from"] == "beersmith"
+
+
+def test_adjust_for_figures_that_moved_or_once_the_water_has_moved_is_refused(tmp_path, monkeypatch):
+    helper = goldilocks(tmp_path, monkeypatch, 40.0)
+    out = refused(helper, do="adjust", temp=166.0, grain=40.0)
+    assert (out.status, out.error, out.more["to"]) == (409, "adjust_changed", 167.2)
+    assert (refused(helper, do="adjust", temp=167.2).status, refused(helper, do="adjust", temp=167.2, grain=130.0)
+            .status) == (400, 400)
+    assert helper.cbpi.step.profile[0].props["Ready_Temp"] == 163.7
+    helper = goldilocks(tmp_path, monkeypatch, 40.0, bs_status=StepState.DONE, mi_status=StepState.ACTIVE)
+    assert (refused(helper, do="adjust", temp=167.2, grain=40.0).error) == "moved"
+
+
+def test_the_grain_check_offers_nothing_after_the_move(tmp_path, monkeypatch):
+    helper = goldilocks(tmp_path, monkeypatch, 40.0, bs_status=StepState.DONE, mi_status=StepState.ACTIVE)
+    check = helper.get_state(helper.update())["grain_check"]
+    assert check["note"] is True and check["adjust"] is None
 
 
 # ------------------------------------------------------------------------------------------------ UPDATE import
