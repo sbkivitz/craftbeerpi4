@@ -307,7 +307,8 @@ class MashInStep(CBPiStep):
         """Heat or hold to `temp` from now on, while the step runs.
 
         For the brew-day screen's USE and BACK TO on the strike water step, a
-        MashInStep on the HLT: its temperature changes after it has started,
+        MashInStep on the HLT (heating under `temp` by the strike water helper's
+        cut, where it has one): its temperature changes after it has started,
         and a running step reads its target from what on_start worked out, not
         from Temp. If it had already reached the old temperature and asked its
         question (to move the strike water, or for the malt), that question is
@@ -320,6 +321,10 @@ class MashInStep(CBPiStep):
         self.props["Temp"] = temp
         self.rest_temp = temp
         self.strike_temp = temp
+        # The strike water step on the HLT heats under its strike where the strike water helper cuts it.
+        cut = self._cut_heat_to()
+        if cut is not None:
+            self.strike_temp = cut
         self._preheating = False
         self._reset_preheat_stall()
         # The stall watch starts afresh from here. It doesn't look while the step waits for the water to be moved,
@@ -329,10 +334,10 @@ class MashInStep(CBPiStep):
         kettle = getattr(self, "kettle", None)
         if kettle is not None:
             try:
-                await self.cbpi.kettle.set_target_temp(kettle.id, temp)
+                await self.cbpi.kettle.set_target_temp(kettle.id, self.strike_temp)
             except Exception as e:  # noqa: BLE001 - the step's own target still moves
                 logging.warning("Could not set %s's target: %s", kettle.name, e)
-                kettle.target_temp = temp
+                kettle.target_temp = self.strike_temp
         asked = bool(getattr(self, "_waiting_for_malt", False))
         timer = getattr(self, "timer", None)
         if asked or (timer is not None and timer.is_running is True):
@@ -350,6 +355,27 @@ class MashInStep(CBPiStep):
             self.summary = "Waiting for Target Temp"
         await self.push_update()
         return asked
+
+    def _cut_heat_to(self):
+        """What this step heats its kettle to as the strike water step on the HLT, where the strike water helper heats
+        the strike water under the strike in use (StrikeController.cut, the cut's step this one): its heat_to. None for
+        any other MashIn, no cut, or no helper: the step heats to its own figure, as before."""
+        strike = getattr(self.cbpi, "strike", None)
+        find = getattr(strike, "cut", None)
+        if not callable(find):
+            return None
+        try:
+            found = find()
+        except Exception as e:  # noqa: BLE001 - MashIn heats as before
+            logging.warning("MashIn: no cut from the strike water: %s", e)
+            return None
+        if not isinstance(found, dict) or found.get("step") != self.id:
+            return None
+        try:
+            value = float(found.get("heat_to"))
+        except (TypeError, ValueError):
+            return None
+        return round(value, 1) if math.isfinite(value) else None
 
     def _limited(self, temp):
         """`temp` within MashIn's limits for water heated before the malt: never under the rest, at most
@@ -496,6 +522,11 @@ class MashInStep(CBPiStep):
             logging.info("MashIn: heating the strike water to %s before the malt, for the strike in use", preheat)
         else:
             self.strike_temp = self._strike_target(self.rest_temp)
+            cut = self._cut_heat_to()
+            if cut is not None:
+                self.strike_temp = cut
+                logging.info("MashIn: heating the strike water to %s, under its %s strike, so the water left in the "
+                             "HLT brings the mash up to its rest rather than past it", cut, self.rest_temp)
         if self.kettle is not None:
             self.kettle.target_temp = self.strike_temp
         # Tell the kettle logic the tun holds only water.

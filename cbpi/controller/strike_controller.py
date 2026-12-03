@@ -7,6 +7,12 @@ probe less its offset in place of the recipe's (cbpi.api.strike.grain_sum): wher
 than 2 F (1.1 C) off the rest, it says so and gives the strike for this grain, which ADJUST STRIKE TO (POST
 /step2/strike, do "adjust") sets. The state's check is still the forecast's, for the brew-day screens that read it.
 
+The strike water is heated a little under the strike in use (the state's cut, CUT_SHARE): the water left in the HLT
+after the move is still at that temperature, and the coil passes its heat to the mash once the wort pump runs, so the
+mash lands a few degrees low and that heat brings it up to the rest rather than past it. The strike water step (a
+BrewStart or a MashIn on the HLT) heats to the cut's heat_to, and the dough-in MashIn's pre-heat is worked out from it;
+the check on the grain, ADJUST STRIKE TO, USE and the forecasts stay on the strike in use.
+
 The model (cbpi.strike.model) runs in a worker process of its own (cbpi.strike.worker), at low priority, never in the
 control loop. This controller looks at the numbers about once a real second: the recipe's (kept by its import, in
 the basic data's mash_numbers, or given on Brew Day where it kept none and named there in typed; a mash step's own
@@ -49,7 +55,7 @@ import types
 
 import yaml
 
-from cbpi.api import clock, level_warnings, readings
+from cbpi.api import clock, kettle_probes, level_warnings, readings
 from cbpi.api.persist import atomic_write_json
 from cbpi.api.step import StepState
 from cbpi.api.strike import (BEERSMITH_MALT_HEAT, beersmith_strike, dough_in_limits, dough_in_temperature,
@@ -371,6 +377,16 @@ class StrikeController:
     #: 0.5 F (0.3 C). The HERMS heats and never cools, so a mash over its rest stays there, where one under is brought
     #: up.
     GRAIN_OVER_WITHIN = {"F": 0.5, "C": 0.3}
+    #: How much of the cut that would bring the water left in the HLT and the mash to the rest together, were no heat
+    #: lost, the strike water is heated under the strike in use (_cut_found): d = CUT_SHARE x (S - R) x (V - M) / V.
+    #: The HLT's leftover is still at the strike once the mash water has moved, a HERMS can't cool, and the coil
+    #: passes that heat to the mash once the wort pump runs, so heated to the strike itself the mash goes over the
+    #: rest. All of the cut (1) lands the mash several degrees low and costs a quarter of an hour; the losses take the
+    #: rest of it. 0.6 is the least that kept the mash within 0.5 F of every rest in the bench's Monte Carlo
+    #: (mash_monte_carlo.py: Goldilocks, Test Recipe v5, a thin mash and a full 20 gal HLT, the HLT losing 9 or 20 W/K).
+    CUT_SHARE = 0.6
+    #: The least cut kept, in the brewery's unit: anything smaller is none.
+    CUT_LEAST = 0.05
     #: Why no landing was kept as the malt went in, as the log says it.
     NOT_LANDED = {"no_answer": "the box had no forecast for the strike water in force",
                   "no_strike": "the strike water in force isn't known"}
@@ -727,9 +743,10 @@ class StrikeController:
         strike: {"value", "from", "beersmith", "stale", "mashin", "asked", "stall", "range", "balance"}. from is
         "beersmith" (BeerSmith's figure, to 0.1), "rest" (no BeerSmith figure, and the first rest), "adjusted" (what
         ADJUST STRIKE TO wrote for the grain, still there), "check" (what USE wrote, still there) or "yours". mashin, the dough-in MashIn's pre-heat for it (dough_in_temperature): with
-        BeerSmith's strike, the strike less BeerSmith's allowance for the steel the moved water warms; without it, the
-        strike less the allowance for the Hardware page's whole mash tun at the room's temperature, only where that is
-        over the rest; None where MashIn heats to its own Temp (or its Grain_Sensor strike)."""
+        BeerSmith's strike, the strike less the cut (_cut_found, L.cut) less BeerSmith's allowance for the steel the
+        moved water warms; without it, the strike less the cut less the allowance for the Hardware page's whole mash
+        tun at the room's temperature, only where that is over the rest; None where MashIn heats to its own Temp (or
+        its Grain_Sensor strike)."""
         unit = L.unit
         value = self._strike_value(L)
         bs = beersmith_strike(numbers, unit) if numbers else None
@@ -758,9 +775,11 @@ class StrikeController:
         else:
             steel = (whole, None)
         mashin = None
+        L.cut = self._cut_found(L, value, rest, water_l)
+        heated = value if L.cut is None else L.cut["heat_to"]
         if value is not None and mi is not None and rest is not None:
             tun = None if has_bs or whole is None or room is None else (whole, room)
-            mashin = dough_in_temperature(value, numbers, unit, rest, water_l=water_l, tun=tun)
+            mashin = dough_in_temperature(heated, numbers, unit, rest, water_l=water_l, tun=tun)
             if mashin is not None and not has_bs and mashin < rest + 0.05:
                 # Without BeerSmith's figures nothing over the rest: MashIn heats to its own Temp, as before.
                 mashin = None
@@ -774,17 +793,49 @@ class StrikeController:
         grain_heat = None if grain_kg is None else round(BEERSMITH_MALT_HEAT * grain_kg, 3)
         tun_shown = steel[1] if has_bs else room
         # steel: the steel whose allowance MashIn's pre-heat takes off. preheat: how a screen works that pre-heat out
-        # from these for a strike being typed - "allowance", the strike less steel x (rest - tun) / water
-        # (dough_in_temperature).
+        # from these for a strike being typed - "allowance", the strike less the cut (cut_per x (strike - rest), up to
+        # the 0.1 above; none where cut_per is None) less steel x (rest - tun) / water (dough_in_temperature).
         balance = dict(water=None if water_l is None else round(water_l, 3),
                        steel=None if steel[0] is None else round(steel[0], 3),
                        tun=None if tun_shown is None else round(tun_shown, 1), grain=grain_heat,
-                       rest=rest, top=None if limits is None else round(limits[1], 1), preheat="allowance")
+                       rest=rest, top=None if limits is None else round(limits[1], 1), preheat="allowance",
+                       cut_per=None if L.cut is None else L.cut["per"])
         shown = dict(value=value, **{"from": source}, beersmith=bs,
                      stale=source == "beersmith" and bool({"water", "grain"} & set(typed_figures)),
                      mashin=mashin, asked=asked, stall=stall,
                      range=None if limits is None else [round(limits[0], 1), round(limits[1], 1)], balance=balance)
         return shown, steel
+
+    def _cut_found(self, L, strike, rest, water_l):
+        """How far under the strike in use the strike water is heated (the state's cut): d = CUT_SHARE x (S - R) x
+        (V - M) / V, S the strike in use, R MashIn's rest, V the HLT's water (BrewStart's Volume, else the brew day's)
+        and M the mash water in force, both in the state's vol_unit, M unrounded. d goes up to the 0.1 above; the HLT
+        is heated to S - d, and the dough-in MashIn's pre-heat is worked out from S - d. {"value": d, "heat_to": S - d,
+        "unit": the brewery's temperature unit, "vol_unit", "hlt": V, "mash": M to 0.01, "strike": S, "rest": R,
+        "share": (V - M) / V to 0.001, "per": CUT_SHARE x (V - M) / V to 0.0001, "step": the strike water step's id (a
+        BrewStart on the HLT or a MashIn on the HLT, which heat to heat_to), None by hand}, or None: the helper off
+        (but once the malt is in, the cut the day's strike water was heated with is still found, for Figures' landing),
+        a figure missing, no strike over the rest, no water left in the HLT after the mash water, a cut under
+        CUT_LEAST, or the strike water heated in the mash tun (BrewStart's Heat_Kettle the Mash Tun), where no HLT water
+        is left at the strike."""
+        if L.off not in (None, "malt_in") or strike is None or rest is None or water_l is None or water_l <= 0:
+            return None
+        if L.si is None and L.bs is not None and L.mt is not None and _prop(L.bs, "Heat_Kettle") == L.mt.id:
+            return None
+        vol = L.inputs.get("vol")
+        if vol is None or vol <= 0:
+            return None
+        mash = water_l / model.L_PER_GAL if L.vol_unit == "gal" else water_l
+        if vol <= mash + 1e-9 or strike <= rest + 1e-9:
+            return None
+        per = self.CUT_SHARE * (vol - mash) / vol
+        raw = per * (strike - rest)
+        if raw < self.CUT_LEAST:
+            return None
+        d = math.ceil(raw * 10 - 1e-6) / 10
+        return dict(value=round(d, 1), heat_to=round(strike - d, 1), unit=L.unit, vol_unit=L.vol_unit,
+                    hlt=round(vol, 2), mash=round(mash, 2), strike=strike, rest=rest, share=round((vol - mash) / vol, 3),
+                    per=round(per, 4), step=getattr(L.si, "id", None))
 
     @staticmethod
     def _water_in_force(infuse_l, mi):
@@ -806,7 +857,7 @@ class StrikeController:
         L = types.SimpleNamespace(unit=unit, mass_unit="lb" if unit == "F" else "kg", ids=[s.id for s in profile],
                                   off=None, phase=None, by=None, bs=None, si=None, mi=None, hlt=None, mt=None, bk=None,
                                   herms=None, pid=None, sample_time=None, model=None, key=None, numbers=None,
-                                  measured=None, vessels=None, tun_now=None)
+                                  measured=None, vessels=None, tun_now=None, cut=None)
         name = basic.get("name")
         L.name = name if profile and isinstance(name, str) and name.strip() else None
         try:
@@ -938,6 +989,11 @@ class StrikeController:
         # The least the HLT keeps over its element and coil: figures that take it lower are warned of (warnings).
         L.least = vessels.least_water(L.hlt, unit, L.vol_unit)
         plant, setup = self._plant()
+        # Where the Mash Tun's own probe sits, when the Hardware page says (Kettle.probe_at): the forecast reads that
+        # in place of config/strike_plant.json's probe - "coil" at the HERMS outlet, "tun" at the tun's outlet.
+        placed = kettle_probes.stored("probe_at", getattr(L.mt, "probe_at", None)) if L.mt is not None else None
+        if placed in kettle_probes.PLACES:
+            setup = dict(setup, probe="tun" if placed == "tun_outlet" else "coil")
         plant, hlt_from = vessels.with_hlt(plant, hlt_figure)
         L.vessels = vessels.shown(mt_figure, hlt_figure, hlt_from, beersmith_tun, unit)
         L.plant, L.setup = plant, setup
@@ -1172,14 +1228,16 @@ class StrikeController:
 
     def _strikes(self, look):
         """The strikes the screen shows besides USE, each once, in F: the one planned, BACK TO's, the rest,
-        BeerSmith's and the strike in use where it isn't the one planned (set after the move)."""
+        BeerSmith's, the strike in use where it isn't the one planned (set after the move), and what the strike water
+        is heated to under the cut (the forecast Figures keeps as the malt goes in)."""
         to_f = (lambda t: t) if look.unit == "F" else model.f_of
         rest = look.inputs["rest"]
         wanted = []
         in_use = (look.strike or {}).get("value")
         for role, temp in (("planned", look.inputs["planned"]), ("back", self._back_to(look)), ("rest", rest),
                            ("beersmith", (look.recipe.get("beersmith") or {}).get("strike") if look.recipe else None),
-                           ("strike", in_use if in_use != look.inputs["planned"] else None)):
+                           ("strike", in_use if in_use != look.inputs["planned"] else None),
+                           ("heat_to", None if look.cut is None else look.cut["heat_to"])):
             if temp is None:
                 continue
             same = next((w for w in wanted if abs(w["shown"] - round(temp, 1)) < 1e-6), None)
@@ -1427,42 +1485,17 @@ class StrikeController:
             was=was, working=working,
             failed=None if self.failed is None else dict(at=self.failed["at"], detail=self.failed["detail"]),
             answer=self._answer_shown(look, was), strike=dict(look.strike), check=self._check_shown(look),
-            grain_check=self._grain_check_shown(look), jug=self._jug(look))
+            grain_check=self._grain_check_shown(look), cut=None if look.cut is None else dict(look.cut))
         return state
 
-    def _jug(self, look):
-        """The jug of the HLT's own treated water, drawn the night before and left by the HLT at the garage's
-        temperature, that brings the water left in the HLT after the strike down to the rest when it's poured back in
-        (the state's jug): J = (V - M)(S - R)/(S - Tg), V the HLT water (BrewStart's Volume, the jug counted in it), M
-        the mash water, S the strike in use, R MashIn's rest and Tg the boil kettle's probe less its offset, the
-        HLT's steel not counted. Never more than the HLT can spare: the jug is drawn from V before the move, so V - J - M
-        must still cover the HLT's element and coil (inputs.least), and J is at most V - M less that least water, to the
-        0.1 below. {"value": J to 0.1, "unit": the state's vol_unit, "grain": Tg, "hlt": V, "mash": M, "strike": S,
-        "rest": R}, or None: the helper off, a figure missing, no strike over the rest, no water left after the strike,
-        or none the HLT can spare."""
-        if look.off is not None:
-            return None
-        inputs = look.inputs
-        vol, left, rest, strike = inputs["vol"], inputs["left"], inputs["rest"], look.strike["value"]
-        grain = None if "probe" in look.misses or "room" in look.misses else inputs["grain"]
-        if None in (vol, left, rest, strike, grain) or strike <= rest + 1e-9 or left <= 0 or strike <= grain:
-            return None
-        value = round(left * (strike - rest) / (strike - grain), 1)
-        least = inputs.get("least")
-        if least is not None:
-            value = min(value, math.floor((left - least) * 10 + 1e-6) / 10)
-        if value <= 0:
-            return None
-        return dict(value=value, unit=look.vol_unit, grain=grain, hlt=vol, mash=round(vol - left, 2), strike=strike,
-                    rest=rest)
-
-    def jug(self):
-        """The state's jug for the recipe loaded now (_jug), or None. Never raises: for BrewStart's Campden reminder
-        and the simulator."""
+    def cut(self):
+        """The state's cut for the recipe loaded now (_cut_found): how far under the strike in use the strike water
+        is heated, and to what, or None. Never raises: for the strike water step (BrewStart, a MashIn on the HLT), which
+        heats to its heat_to where its step is the cut's, and the simulator."""
         try:
-            return self._jug(self._look())
-        except Exception as e:  # noqa: BLE001 - nothing is said of a jug
-            logger.warning("Strike water: no jug: %s", e)
+            return self._look().cut
+        except Exception as e:  # noqa: BLE001 - the strike water is heated to the strike
+            logger.warning("Strike water: no cut: %s", e)
             return None
 
     def _grain_allows(self, look):
@@ -1567,7 +1600,8 @@ class StrikeController:
         bs = (look.recipe or {}).get("beersmith") or {}
         in_use = (look.strike or {}).get("value")
         roles = (("planned", planned), ("use", answer["use"]), ("back", back), ("rest", rest),
-                 ("beersmith", bs.get("strike")), ("strike", in_use if in_use != planned else None))
+                 ("beersmith", bs.get("strike")), ("strike", in_use if in_use != planned else None),
+                 ("heat_to", None if look.cut is None else look.cut["heat_to"]))
         forecasts = []
         for key in sorted(answer["forecasts"], key=float):
             fc = answer["forecasts"][key]
@@ -2161,13 +2195,16 @@ class StrikeController:
 
     def _landing(self, look):
         """(The landing's record, None), or (None, why there is none): no answer with a forecast for the strike water
-        in force ("no_answer"), or no strike water in force known ("no_strike")."""
+        in force ("no_answer"), or no strike water in force known ("no_strike"). The strike water in force is what it
+        was heated to: the strike under the cut where there was one."""
         answer = self.answer
         if answer is None or answer.get("unit") != look.unit:
             return None, "no_answer"
         strike = look.inputs["planned"]
         if strike is None and self._planned_seen is not None and self._planned_seen[0] == look.ids:
             strike = self._planned_seen[1]
+        if look.cut is not None:
+            strike = look.cut["heat_to"]
         if strike is None:
             return None, "no_strike"
         fc = (answer.get("forecasts") or {}).get("%.1f" % strike)

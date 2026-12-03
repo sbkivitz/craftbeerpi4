@@ -9,8 +9,9 @@ PUT /kettle, PUT /kettle/{id}/vessel), as its measurements are (cbpi.api.kettle_
 The kettle's own probe (its sensor) is its control probe, as it always was: its logic heats to it, its steps' timers
 start on it and the safety stops watch it. Nothing in control reads info_sensor or probe_at - no kettle logic, step,
 plugin or safety stop - so a missing, unplugged or frozen info probe changes nothing, and nothing ever falls back to it
-when the control probe fails. A kettle without these fields, kettle.json from before them included, is as it always
-was: its probe at the HERMS outlet, and no info probe.
+when the control probe fails. Only the strike water helper's forecast reads probe_at, for where the model's mash probe
+sits, in place of config/strike_plant.json's probe. A kettle without these fields, kettle.json from before them
+included, is as it always was: its probe at the HERMS outlet, and no info probe.
 
 Saving only these (PUT /kettle/{id}/vessel) leaves the kettle's AUTO running, as its measurements do. What a request may
 not set is refused() rather than kept: a probe_at that isn't one of PLACES, an info_sensor that isn't a sensor id, and

@@ -18,6 +18,7 @@ of the forecast; those tests fail on post97, and those of the 0.5 F over on post
 """
 
 import asyncio
+import json
 import math
 import sys
 import types
@@ -218,6 +219,28 @@ def test_without_a_pre_heat_mashin_heats_to_its_temp():
     assert step.kettle.target_temp == 152
 
 
+def test_a_mashin_on_the_hlt_as_the_strike_water_step_heats_to_the_strike_less_the_cut():
+    hlt = dict(MASHIN, Temp=163.7, Kettle="hlt")
+    step = mashin(hlt)
+    cut = {"step": "mi", "value": 3.6, "heat_to": 160.1}
+    step.cbpi.strike = types.SimpleNamespace(preheat_for=mock.Mock(return_value=None), cut=mock.Mock(return_value=cut))
+    asyncio.run(step.on_start())
+    assert step.kettle.target_temp == 160.1 and step.strike_temp == 160.1 and step.rest_temp == 163.7
+    assert step._water_ready(159.7, step.strike_temp) is True and step._water_ready(159.5, step.strike_temp) is False
+    # USE on it: its Temp is the new strike, and it heats to that less its cut.
+    cut.update(value=4.7, heat_to=162.5)
+    asyncio.run(step.change_target(167.2))
+    assert step.props["Temp"] == 167.2 and step.strike_temp == 162.5
+    step.cbpi.kettle.set_target_temp.assert_awaited_with(step.kettle.id, 162.5)
+    # Another step's cut, or none, leaves it at its Temp.
+    for other in ({"step": "bs", "heat_to": 160.1}, None):
+        step = mashin(hlt)
+        step.cbpi.strike = types.SimpleNamespace(preheat_for=mock.Mock(return_value=None),
+                                                 cut=mock.Mock(return_value=other))
+        asyncio.run(step.on_start())
+        assert step.kettle.target_temp == 163.7
+
+
 def test_with_beersmiths_figures_the_grain_sensor_adds_no_second_rise():
     own = dict(MASHIN, Grain_Kg=9.07, Mash_Water=73.85, Grain_Sensor="room")
     alone = mashin(own)
@@ -389,15 +412,16 @@ def refused(helper, **body):
 
 
 def test_the_strike_in_use_is_beersmiths_and_mashin_heats_to_less(tmp_path, monkeypatch):
+    # MashIn's pre-heat is BeerSmith's strike less its allowance for the steel, 155.8 F, less the cut (0.4 F).
     found = strike_of(brew(tmp_path, monkeypatch))
-    assert (found["value"], found["from"], found["beersmith"], found["mashin"]) == (157.7, "beersmith", 157.7, 155.8)
+    assert (found["value"], found["from"], found["beersmith"], found["mashin"]) == (157.7, "beersmith", 157.7, 155.4)
     assert found["asked"] is False and found["stall"] is None and found["stale"] is False
     assert found["range"] == [152.0, 179.0]
     assert found["balance"]["steel"] == pytest.approx(1.796, abs=0.001) and found["balance"]["tun"] == 72.0
     assert found["balance"]["preheat"] == "allowance"
     helper = brew(tmp_path, monkeypatch)
     assert helper.strike_in_use() == {"value": 157.7, "from": "beersmith"}
-    assert helper.preheat_for("mi") == 155.8 and helper.preheat_for("r1") is None
+    assert helper.preheat_for("mi") == 155.4 and helper.preheat_for("r1") is None
 
 
 @pytest.mark.parametrize("numbers, left, sparge", [(V6, 14.99, 11.99), (V6C, 2.49, -0.51)], ids=["v6", "v6c-none"])
@@ -443,7 +467,7 @@ def test_set_and_beersmith_write_brewstarts_ready_temp_before_the_move(tmp_path,
     assert out["strike"]["strike"]["from"] == "yours"
     out = send(helper, do="beersmith")
     assert start.props["Ready_Temp"] == 157.7 and out["strike"]["strike"]["from"] == "beersmith"
-    assert out["applied"]["mashin"] == 155.8
+    assert out["applied"]["mashin"] == 155.4
 
 
 def test_set_outside_the_range_is_refused_and_changes_nothing(tmp_path, monkeypatch):
@@ -461,13 +485,14 @@ def test_after_the_move_a_new_strike_moves_only_mashins_pre_heat(tmp_path, monke
     start, mi = helper.cbpi.step.profile[0], helper.cbpi.step.profile[1]
     assert start.props["Ready_Temp"] == 157.7 and start.instance.calls == []
     helper.cbpi.kettle.set_target_temp.assert_not_awaited()
-    pre = bs.dough_in_temperature(160.0, V6C, "F", 152.0)
+    # 160 F less its cut, 0.6 x 8 x 2.49 / 22 = 0.54, up to 0.6.
+    pre = bs.dough_in_temperature(159.4, V6C, "F", 152.0)
     mi.instance.set_preheat.assert_awaited_once_with(pre)
     assert out["applied"]["changed"] == ["mashin"] and out["applied"]["mashin"] == pre
     assert out["strike"]["strike"]["value"] == 160.0 and out["strike"]["strike"]["from"] == "yours"
     assert helper.preheat_for("mi") == pre
     send(helper, do="beersmith")
-    mi.instance.set_preheat.assert_awaited_with(155.8)
+    mi.instance.set_preheat.assert_awaited_with(155.4)
     assert strike_of(helper)["from"] == "beersmith"
 
 
@@ -666,35 +691,100 @@ def goldilocks_on_brew_day(tmp_path, monkeypatch, garage, hlt=17.7, mash_tun=Non
     return helper
 
 
-def test_the_jug_brings_the_water_left_in_the_hlt_down_to_the_rest(tmp_path, monkeypatch):
-    # (V - M)(S - R)/(S - Tg): (17.7 - 8.64) x (163.7 - 152) / (163.7 - 60) = 1.02, so 1.0 gal.
-    state = goldilocks_on_brew_day(tmp_path, monkeypatch, 60.0).get_state()
-    assert state["jug"] == dict(value=1.0, unit="gal", grain=60.0, hlt=17.7, mash=8.64, strike=163.7, rest=152.0)
-    # In a 40 F garage, with the strike adjusted for it: 9.06 x 15.2 / 127.2 = 1.08, so 1.1 gal.
-    helper = goldilocks_on_brew_day(tmp_path, monkeypatch, 40.0, ready=167.2)
-    assert helper.jug()["value"] == 1.1
-
-
-@pytest.mark.parametrize("hlt, want", [(11.9, 0.2), (11.64, None), (11.0, None)],
-                         ids=["capped", "none-to-spare", "under-the-least"])
-def test_the_jug_never_takes_the_hlt_under_its_least_water(tmp_path, monkeypatch, hlt, want):
-    # 11.9 gal: 3.26 gal left after the 8.64 gal move. The sum's 3.26 x 11.7 / 103.7 = 0.37, so 0.4 gal, would leave
-    # 2.86 gal over the element, under the HLT's 3 gal: the jug is what the HLT can spare, 0.26 gal to the 0.1 below.
-    # 11.64 gal leaves exactly the 3 gal and 11 gal less: no jug.
-    helper = goldilocks_on_brew_day(tmp_path, monkeypatch, 60.0, hlt=hlt)
+def test_the_strike_water_is_heated_under_the_strike_so_the_hlts_leftover_brings_the_mash_up_to_the_rest(
+        tmp_path, monkeypatch):
+    # 0.6 x (S - R) x (V - M) / V: 0.6 x (163.7 - 152) x (17.7 - 8.635) / 17.7 = 3.595, up to 3.6; heated to 160.1.
+    helper = goldilocks_on_brew_day(tmp_path, monkeypatch, 60.0)
     state = helper.get_state()
-    assert state["inputs"]["least"] == 3.0
-    assert (state["jug"] or {}).get("value") == want and (helper.jug() or {}).get("value") == want
-    if want is not None:
-        assert state["jug"] == dict(value=want, unit="gal", grain=60.0, hlt=hlt, mash=8.64, strike=163.7, rest=152.0)
+    assert state["cut"] == dict(value=3.6, heat_to=160.1, unit="F", vol_unit="gal", hlt=17.7, mash=8.64, strike=163.7,
+                                rest=152.0, share=0.512, per=0.3073, step="bs")
+    assert helper.cut() == state["cut"]
+    # The dough-in MashIn's pre-heat is worked out from the strike water as heated: 161.3 F less the cut.
+    assert state["strike"]["mashin"] == 157.7 and helper.preheat_for("mi") == 157.7
+    assert state["strike"]["balance"]["cut_per"] == 0.3073
+    # The check on the grain and the strike in use stay on the strike.
+    assert state["strike"]["value"] == 163.7 and state["grain_check"]["allows"] == 72.0
+    # In a 40 F garage, with the strike adjusted for it: 0.6 x 15.2 x 0.5121 = 4.67, up to 4.7; heated to 162.5.
+    cut = goldilocks_on_brew_day(tmp_path, monkeypatch, 40.0, ready=167.2).cut()
+    assert (cut["value"], cut["heat_to"]) == (4.7, 162.5)
 
 
-@pytest.mark.parametrize("ready, hlt, garage", [(152.0, 17.7, 60.0), (163.7, 8.0, 60.0), (163.7, 17.7, None),
-                                                (163.7, 17.7, 150.0), (163.7, None, 60.0)],
-                         ids=["strike-at-the-rest", "no-water-left", "no-probe", "probe-no-room-has", "no-hlt-water"])
-def test_no_jug_without_a_strike_over_the_rest_or_a_figure(tmp_path, monkeypatch, ready, hlt, garage):
-    helper = goldilocks_on_brew_day(tmp_path, monkeypatch, garage, ready=ready, hlt="" if hlt is None else hlt)
-    assert helper.get_state()["jug"] is None and helper.jug() is None
+def test_the_cut_works_from_the_mash_water_unrounded(tmp_path, monkeypatch):
+    # 12.08 gal: with the mash water's 8.63502 gal, 0.6 x 11.7 x 3.44498 / 12.08 = 2.002, up to 2.1; the 8.64 the
+    # state shows would give 1.999, up to 2.0.
+    cut = goldilocks_on_brew_day(tmp_path, monkeypatch, 60.0, hlt=12.08).cut()
+    assert (cut["value"], cut["heat_to"], cut["mash"]) == (2.1, 161.6, 8.64)
+
+
+def test_a_thin_mash_using_most_of_the_hlt_is_cut_little(tmp_path, monkeypatch):
+    # v6c: 19.51 gal of mash water from 22: 0.6 x 5.7 x 2.49 / 22 = 0.387, up to 0.4; MashIn's 155.8 F less it.
+    state = brew(tmp_path, monkeypatch).get_state()
+    assert (state["cut"]["value"], state["cut"]["heat_to"], state["strike"]["mashin"]) == (0.4, 157.3, 155.4)
+
+
+def test_the_cut_needs_no_reading_of_the_grain(tmp_path, monkeypatch):
+    for garage in (None, 150.0):
+        helper = goldilocks_on_brew_day(tmp_path, monkeypatch, garage)
+        assert helper.cut()["value"] == 3.6 and helper.get_state()["cut"]["heat_to"] == 160.1
+
+
+def test_the_answer_shows_where_the_water_as_heated_lands_the_mash(tmp_path, monkeypatch):
+    helper = answered(goldilocks_on_brew_day(tmp_path, monkeypatch, 60.0), None, 152.0, strike="163.7")
+    helper.answer["forecasts"]["160.1"] = dict(helper.answer["forecasts"]["163.7"], strike=160.1, lands=150.3)
+    shown = {f["strike"]: f["for"] for f in helper.get_state(helper.update())["answer"]["forecasts"]}
+    assert shown[160.1] == ["heat_to"] and "heat_to" not in shown[163.7]
+
+
+@pytest.mark.parametrize("ready, hlt", [(152.0, 17.7), (163.7, 8.0), (163.7, 8.63), (163.7, None)],
+                         ids=["strike-at-the-rest", "no-water-left", "less-than-the-mash-water", "no-hlt-water"])
+def test_no_cut_without_a_strike_over_the_rest_or_water_left_in_the_hlt(tmp_path, monkeypatch, ready, hlt):
+    helper = goldilocks_on_brew_day(tmp_path, monkeypatch, 60.0, ready=ready, hlt="" if hlt is None else hlt)
+    state = helper.get_state()
+    assert state["cut"] is None and helper.cut() is None
+    if ready == 163.7:
+        assert state["strike"]["mashin"] == 161.3
+
+
+def test_no_cut_where_the_strike_water_is_heated_in_the_mash_tun(tmp_path, monkeypatch):
+    helper = goldilocks_on_brew_day(tmp_path, monkeypatch, 60.0)
+    helper.cbpi.step.profile[0].props["Heat_Kettle"] = "mt"
+    # The HLT heated by hand, for the sparge, holds no strike water for a cut to leave under the strike.
+    next(k for k in helper.cbpi.kettle.data if k.id == "hlt").target_temp = 163.7
+    assert helper.get_state()["cut"] is None and helper.cut() is None
+
+
+@pytest.mark.parametrize("placed, probe", [(None, "coil"), ("herms_outlet", "coil"), ("tun_outlet", "tun"),
+                                           (" Tun-Outlet ", "tun"), ("somewhere", "coil")],
+                         ids=["blank", "herms-outlet", "tun-outlet", "as-typed", "odd"])
+def test_the_forecast_reads_where_the_mash_tuns_own_probe_sits(tmp_path, monkeypatch, placed, probe):
+    helper = goldilocks_on_brew_day(tmp_path, monkeypatch, 60.0)
+    helper.cbpi.kettle.data[1].probe_at = placed
+    state = helper.get_state()
+    assert state["inputs"]["probe"] == probe
+
+
+def test_with_the_mash_tuns_probe_place_blank_the_plant_files_is_read(tmp_path, monkeypatch):
+    (tmp_path / "strike_plant.json").write_text(json.dumps({"probe": "tun"}), encoding="utf-8")
+    helper = goldilocks_on_brew_day(tmp_path, monkeypatch, 60.0)
+    assert helper.get_state()["inputs"]["probe"] == "tun"
+    helper.cbpi.kettle.data[1].probe_at = "herms_outlet"
+    assert helper.get_state()["inputs"]["probe"] == "coil"
+
+
+def test_a_mashin_on_the_hlt_heats_to_the_strike_less_the_cut_from_brewstarts_fill(tmp_path, monkeypatch):
+    # The strike water step is a MashIn on the HLT; the HLT's water is still BrewStart's Volume, where the recipe has
+    # a BrewStart, else what Brew Day was given: a MashIn on the HLT isn't taken as no fill.
+    helper = goldilocks_on_brew_day(tmp_path, monkeypatch, 60.0)
+    profile = helper.cbpi.step.profile
+    profile[0].props["Heat_Kettle"] = "bk"
+    si = Step("si", "Heat strike water", type="MashInStep", status=StepState.ACTIVE,
+              props=Props({"Kettle": "hlt", "Temp": 163.7}))
+    profile.insert(1, si)
+    cut = helper.cut()
+    assert (cut["step"], cut["value"], cut["heat_to"], cut["hlt"]) == ("si", 3.6, 160.1, 17.7)
+    # With no BrewStart and nothing given on Brew Day, no fill: no cut.
+    profile.pop(0)
+    assert helper.cut() is None and helper.get_state()["inputs"]["vol"] is None
 
 
 def stuck(tmp_path, monkeypatch, **instance):

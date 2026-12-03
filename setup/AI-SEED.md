@@ -140,16 +140,19 @@ In the owner's words where he gave them.
 - **No overshoot**: "I think the most important thing is to not have the mash temperature
   overshoot target sacchrification/rest steps" (2 Dec). A HERMS can heat the mash but
   never cool it, so two things keep it off a rest's far side:
-  - **The jug.** The night before, after the Campden, he draws some of the HLT's water
-    into a jug and leaves it by the HLT, at the garage's temperature. At the malt he pours
-    it into the HLT, which cools the water the strike left there to about the rest.
-    CraftBeerPi works out how much, (HLT water − mash water) × (strike − rest) / (strike −
-    grain), never so much that the HLT drops under its least water: about 1.0 gal for
-    Goldilocks with 17.7 gal in the HLT and 60 °F grain. BrewStart's Campden reminder
-    names it, and MashIn's row says "Add the malt, then pour the jug into the HLT."
+  - **The lower strike** (3 Dec, in place of a jug of cold water poured into the HLT).
+    CraftBeerPi heats the strike water a little under the strike: 0.6 × (strike − rest) ×
+    (HLT water − mash water) / HLT water, 3.6 °F for Goldilocks with 17.7 gal in the HLT
+    (160.1 °F for its 163.7 °F strike), and MashIn's pre-heat comes down by the same. The
+    mash lands a few degrees low, and the water the strike left in the HLT brings it up to
+    the rest rather than past it, about 7 minutes later than with the jug. GET
+    /step2/strike's `cut`; BrewStart heats to Ready_Temp less it. The GRAIN line, ADJUST
+    STRIKE TO and USE stay on the strike itself.
   - **PIDHerms's `Rest_DeltaTemp`** (blank: 2 °F): with grain in, the HLT is held at most
-    that much over the mash once the mash reaches a rest. DeltaTemp still sets how far
-    over it may run on a ramp.
+    that much over the mash once the mash reaches a rest, and on the way there that plus
+    half of how far under the mash still is. DeltaTemp (5.4 °F on the rig) is the most it
+    may run over early in a climb; raise it only when PIDHerms says "DeltaTemp may be too
+    small".
 
   On the simulator, whole mashes without either went up to 1.17 °F over a 152 °F rest
   (Goldilocks, 40 °F garage); with both, no more than 0.19 °F over any rest in 27 walks.
@@ -274,8 +277,10 @@ These are the owner's standing rules. Follow each one; the reason is given where
 20. **The mash never goes over a rest.** "I think the most important thing is to not have
     the mash temperature overshoot target sacchrification/rest steps" (2 Dec). A HERMS
     can't cool, so a strike a little high is worse than one a little low: the GRAIN line
-    speaks up sooner over the rest than under it, the jug cools what the strike leaves in
-    the HLT, and PIDHerms's `Rest_DeltaTemp` keeps the HLT close to the mash at a rest.
+    speaks up sooner over the rest than under it, the strike water is heated a little
+    under the strike so what it leaves in the HLT brings the mash up to the rest rather
+    than past it, and PIDHerms's `Rest_DeltaTemp` keeps the HLT close to the mash at a
+    rest.
 
 ## 6. Rig safety
 

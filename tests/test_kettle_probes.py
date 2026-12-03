@@ -115,10 +115,13 @@ def test_saving_only_them_leaves_auto_heating():
 
 
 def test_nothing_in_control_reads_them():
-    """No kettle logic, step, extension or controller reads the fields: only where they are kept, served and saved."""
+    """No kettle logic, step, extension or controller reads the fields: only where they are kept, served and saved,
+    and the strike water helper's forecast, which reads probe_at for where the model's mash probe sits and controls
+    nothing."""
     root = pathlib.Path(cbpi.__file__).parent
     allowed = {pathlib.Path("api", "kettle_probes.py"), pathlib.Path("api", "dataclasses.py"),
-               pathlib.Path("controller", "kettle_controller.py"), pathlib.Path("http_endpoints", "http_kettle.py")}
+               pathlib.Path("controller", "kettle_controller.py"), pathlib.Path("http_endpoints", "http_kettle.py"),
+               pathlib.Path("controller", "strike_controller.py")}
     word = re.compile(r"\b(info_sensor|probe_at|kettle_probes)\b")
     readers = [str(p.relative_to(root)) for p in root.rglob("*.py")
                if p.relative_to(root) not in allowed and word.search(p.read_text(encoding="utf-8", errors="replace"))]
