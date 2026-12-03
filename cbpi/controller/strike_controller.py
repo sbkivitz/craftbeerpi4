@@ -1435,9 +1435,11 @@ class StrikeController:
         temperature, that brings the water left in the HLT after the strike down to the rest when it's poured back in
         (the state's jug): J = (V - M)(S - R)/(S - Tg), V the HLT water (BrewStart's Volume, the jug counted in it), M
         the mash water, S the strike in use, R MashIn's rest and Tg the boil kettle's probe less its offset, the
-        HLT's steel not counted. {"value": J to 0.1, "unit": the state's vol_unit, "grain": Tg, "hlt": V, "mash": M,
-        "strike": S, "rest": R}, or None: the helper off, a figure missing, no strike over the rest, or no water left
-        after the strike."""
+        HLT's steel not counted. Never more than the HLT can spare: the jug is drawn from V before the move, so V - J - M
+        must still cover the HLT's element and coil (inputs.least), and J is at most V - M less that least water, to the
+        0.1 below. {"value": J to 0.1, "unit": the state's vol_unit, "grain": Tg, "hlt": V, "mash": M, "strike": S,
+        "rest": R}, or None: the helper off, a figure missing, no strike over the rest, no water left after the strike,
+        or none the HLT can spare."""
         if look.off is not None:
             return None
         inputs = look.inputs
@@ -1446,6 +1448,9 @@ class StrikeController:
         if None in (vol, left, rest, strike, grain) or strike <= rest + 1e-9 or left <= 0 or strike <= grain:
             return None
         value = round(left * (strike - rest) / (strike - grain), 1)
+        least = inputs.get("least")
+        if least is not None:
+            value = min(value, math.floor((left - least) * 10 + 1e-6) / 10)
         if value <= 0:
             return None
         return dict(value=value, unit=look.vol_unit, grain=grain, hlt=vol, mash=round(vol - left, 2), strike=strike,

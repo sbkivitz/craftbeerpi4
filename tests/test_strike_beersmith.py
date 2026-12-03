@@ -675,6 +675,20 @@ def test_the_jug_brings_the_water_left_in_the_hlt_down_to_the_rest(tmp_path, mon
     assert helper.jug()["value"] == 1.1
 
 
+@pytest.mark.parametrize("hlt, want", [(11.9, 0.2), (11.64, None), (11.0, None)],
+                         ids=["capped", "none-to-spare", "under-the-least"])
+def test_the_jug_never_takes_the_hlt_under_its_least_water(tmp_path, monkeypatch, hlt, want):
+    # 11.9 gal: 3.26 gal left after the 8.64 gal move. The sum's 3.26 x 11.7 / 103.7 = 0.37, so 0.4 gal, would leave
+    # 2.86 gal over the element, under the HLT's 3 gal: the jug is what the HLT can spare, 0.26 gal to the 0.1 below.
+    # 11.64 gal leaves exactly the 3 gal and 11 gal less: no jug.
+    helper = goldilocks_on_brew_day(tmp_path, monkeypatch, 60.0, hlt=hlt)
+    state = helper.get_state()
+    assert state["inputs"]["least"] == 3.0
+    assert (state["jug"] or {}).get("value") == want and (helper.jug() or {}).get("value") == want
+    if want is not None:
+        assert state["jug"] == dict(value=want, unit="gal", grain=60.0, hlt=hlt, mash=8.64, strike=163.7, rest=152.0)
+
+
 @pytest.mark.parametrize("ready, hlt, garage", [(152.0, 17.7, 60.0), (163.7, 8.0, 60.0), (163.7, 17.7, None),
                                                 (163.7, 17.7, 150.0), (163.7, None, 60.0)],
                          ids=["strike-at-the-rest", "no-water-left", "no-probe", "probe-no-room-has", "no-hlt-water"])
