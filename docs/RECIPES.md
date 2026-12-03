@@ -11,22 +11,17 @@ so.
 
 ## The one thing to understand first
 
-Importing a recipe **replaces your brew steps immediately**, and keeps a copy of
-it in your **Recipe Book**. The brew steps are what CraftBeerPi runs on brew day,
-mash to chill, on the **Brew Steps** page (called *Mash Profile* before cbpi4gui
-0.5.1.a3.post8).
+Importing a recipe **keeps it in your Recipe Book** and leaves your **brew steps** as
+they are. The brew steps are what CraftBeerPi runs on brew day, mash to chill, on the
+**Brew Steps** page (called *Mash Profile* before cbpi4gui 0.5.1.a3.post8). **LOAD**
+makes a Recipe Book recipe your brew steps, replacing what was there.
 
 ```
-beer.xml  ──import──>  brew steps (step_data.json)  ──run──>  brew day
-              └──────>  Recipe Book (config/recipes/)
+beer.xml  ──import──>  Recipe Book (config/recipes/)  ──LOAD──>  brew steps (step_data.json)  ──run──>  brew day
 ```
-
-If you have brew steps mid-brew, importing replaces them without asking.
 
 The Recipe Book (`/recipe/`) keeps the recipes you import and the brew steps you
-save. Before 4.7.7.post30 an import never went into it: the upload page keeps one
-file, so uploading the next one replaced it, and the recipe was gone unless you'd
-saved it yourself.
+save.
 
 ---
 
@@ -81,7 +76,8 @@ curl -s $PI/config/ | python -c \
 
 Note the trailing slash on `/config/MASH_TUN/`. Without it you get a `308
 Permanent Redirect`, which curl does not follow unless you add `-L` — so the
-request silently does nothing.
+request silently does nothing. A setting name CraftBeerPi hasn't got, misspelt or
+removed, answers `404` with `{"error": "unknown_setting", ...}` and saves nothing.
 
 ---
 
@@ -107,6 +103,16 @@ A complete working example lives alongside this documentation in the testbench a
 | `RECIPE/HOPS/HOP` with `USE=First Wort` | first-wort reminder before the wort reaches the boil kettle (see below) |
 | `RECIPE/HOPS/HOP` with `USE=Aroma` plus `TEMP` | whirlpool / hopstand steps |
 | `RECIPE/MISCS/MISC` with `USE=Boil` | alert during the boil, same as a hop |
+| `RECIPE/MISCS/MISC` with `USE=Mash` or `USE=Sparge` | kept with the recipe; the water salts and acids are named when MashIn asks for the malt, and when the sparge starts |
+| the first infusion's `INFUSE_TEMP` and `DISPLAY_INFUSE_AMT` (else `INFUSE_AMOUNT`) | the recipe's strike temperature and mash water |
+| `RECIPE/FERMENTABLES/FERMENTABLE` amounts (grains, adjuncts, dry extract) | the recipe's grain weight |
+| `RECIPE/MASH` `GRAIN_TEMP`, `TUN_TEMP`, `EQUIP_ADJUST`, and the tun's weight and specific heat | how much less than the strike MashIn heats the moved water to, and Brew Day's check on the grain |
+| `RECIPE/BOIL_SIZE` (else the equipment's) | the HLT water for Heat strike water |
+| `RECIPE/MASH/PH` and `RECIPE/YEASTS` | kept with the recipe, for plugins such as BrewScribe |
+
+The figures for the strike are kept with the recipe as `mash_numbers` in its basic
+data. From a file without them, Heat strike water and MashIn heat to the first rest's
+temperature.
 
 ### Mash steps
 
@@ -142,15 +148,16 @@ logic such as `PID_HERMS`, or shares the HLT's element:
   `recipe_book_strike_water.json` in the config folder records what changed, so it never
   runs twice.
 
-The step heats the HLT to BeerSmith's strike temperature (else the MashIn's), with the
+The step heats the HLT to the recipe's strike temperature (the first infusion's, as
+BeerSmith writes it; else the MashIn's), with the
 recipe's water for the HLT, strike and sparge, plus the least the HLT keeps over its
 element and coil. The HLT, its element's watts and the Campden reminder come from the
 newest BrewStart CraftBeerPi has. Its time is left blank: it heats nothing until you set
 the time on Brew Day or press HEAT NOW, and holds the water until you press NEXT.
 On any other brewery, or with `AddStrikeWaterStep` `No`, recipes come in as they are.
 
-> **Step temperatures are truncated to whole numbers on import.** `67.5` becomes
-> `67`. If you mash at half degrees, edit the step after importing.
+> **Step temperatures keep a tenth of a degree.** `67.5` stays `67.5`, and a
+> Celsius file on a Fahrenheit server gives `152.6`.
 
 #### Example: a step mash
 
@@ -198,7 +205,7 @@ as-is.
 ```
 
 - server set to `C` → step is **67 °C**
-- server set to `F` → step is **152.6 °F**, then truncated to **152**
+- server set to `F` → step is **152.6 °F**
 
 So write Celsius in the file regardless of your server's unit. Do **not** write
 `152.0` because you brew in Fahrenheit — that would be read as 152 °C and converted
@@ -232,7 +239,9 @@ Hop_4 = 5   Cascade
 ```
 
 > **Six boil additions maximum.** Slots run `Hop_1` to `Hop_6`, filled from the
-> sorted list. A seventh addition is silently dropped.
+> sorted list. A seventh addition gets no reminder: the import warns, naming each one
+> left out ("This recipe has 7 boil additions, but the boil step can remind you of only
+> six. No reminder for: …"), and the check START makes names them again on brew day.
 >
 > Up to and including 4.7.7 the sixth slot was populated on import and shown in the
 > UI but never announced, because the boil step read only `Hop_1`–`Hop_5`. If you
@@ -288,9 +297,10 @@ sensor offset — set it there, not in the file.
 
 ### From the UI
 
-**Recipe Book** → **Import recipe** → upload your `.xml` → pick the recipe from the
-list → **Create Recipe from BeerXML recipe**. The notification says whether it was
-kept in the Recipe Book.
+**Recipe Book** → **IMPORT** → drop your `.xml` on the page or press **CHOOSE FILE** →
+**IMPORT** beside the recipe. It goes into the Recipe Book; Brew Day isn't changed until
+you **LOAD** it. A recipe whose name the book has already asks first: **UPDATE** that
+recipe, or **ADD AS A NEW RECIPE** beside it.
 
 ### From the API
 
@@ -302,10 +312,18 @@ curl -F "File=@myrecipe.xml;type=text/xml" http://<pi>:8000/upload/
 curl http://<pi>:8000/upload/xml
 # [{"value": "1", "label": "HERMS Test Pale Ale"}]
 
-# 3. Import one, by its "value" (1-based)
+# 3. Keep one in the Recipe Book, by its "value" (1-based)
 curl -X POST -H "Content-Type: application/json" \
      -d '{"id":"1"}' http://<pi>:8000/upload/xml
+# {"name": "HERMS Test Pale Ale", "file": "<id>", ...}
+
+# 4. Make it your brew steps (LOAD)
+curl -X POST http://<pi>:8000/recipe/<id>/brew
 ```
+
+Step 3 also takes `"update": "<id>"`, to update that Recipe Book recipe from the file,
+or `"new": true`, to add it beside one of the same name. With neither, an earlier
+import of the same name is replaced.
 
 > ⚠️ **The upload is content-type driven and fails silently.** The server stores the
 > file only if the content type is exactly `text/xml`. Send `application/xml`, or
@@ -330,7 +348,7 @@ The same flow works for Kleiner Brauhelfer (`/upload/kbh`, a `.db`) and MMuM JSO
 
 ## What you get
 
-The example file produces these brew steps:
+Loaded (LOAD), the example file gives these brew steps:
 
 | # | Step | Type | Details |
 |---|---|---|---|
@@ -344,7 +362,8 @@ The example file produces these brew steps:
 Step 4 is at **99 °C from settings**, not from the recipe, and step 6 is
 **15 minutes regardless** of what the file said.
 
-A `CoolDown` step is appended when `steps_cooldown` is configured.
+A `CoolDown` step is appended when `steps_cooldown` is configured. On a HERMS with
+`AddStrikeWaterStep` `Yes`, **Heat strike water** comes first, before step 1.
 
 ---
 
@@ -366,10 +385,11 @@ only manage timing.
 
 ### Alerts
 
-Hop and step notifications appear in the UI and auto-dismiss after a few seconds.
-**Away from the screen, you will miss them.** There is no audible alarm built in.
-For a 5-minute hop addition that matters — consider an MQTT actor driving a buzzer,
-or keep the screen within earshot.
+A hop alert ("Please add 1.50 oz Citra") stays on every page, one opened later
+included, with an **Added** button, until you press it or the boil is over. The
+brew-day screen beeps twice as a hop alert, a question or an error appears, and the
+phone alerts plugin (cbpi4-PushOver) sends each to your phone. Away from both, you
+will still miss a 5-minute addition.
 
 ### Mash pH reminder (for plugins such as BrewScribe)
 
@@ -458,7 +478,7 @@ names are in `cbpi.step.LISTENER_EVENTS`.
 | `step_failed` | A step failed. The brew steps stop there. |
 | `stopped` | You pressed Stop. |
 | `reset` | You pressed Reset: every step is waiting again. |
-| `loaded` | The brew steps were replaced: an import, Brew from the Recipe Book, or Clear. |
+| `loaded` | The brew steps were replaced: LOAD from the Recipe Book, or Clear. |
 
 **What you get.** Plain data, and a copy of your own: changing it changes
 nothing.
@@ -511,18 +531,22 @@ neither starts it nor adds a second one.
 ## Saving and reusing
 
 Every import is kept in the Recipe Book, marked *Imported from BeerXML* (or the
-format it came in; `imported_from` in the recipe's data). Importing a recipe of the
-same name again - changed in BeerSmith and exported again - replaces that copy, and
-the notification says so.
+format it came in; `imported_from` in the recipe's data), with its own copy of the
+file. Importing a recipe of the same name again - changed in BeerSmith and exported
+again - asks first:
 
-An import never replaces a copy of your own. A copy is yours once you:
+- **UPDATE** takes the file's steps, mash figures and file into that recipe. A recipe
+  you have changed in CraftBeerPi keeps every step as you left it and takes only the
+  file's mash figures. If it's loaded on Brew Day, the brew steps get the new mash
+  figures at once.
+- **ADD AS A NEW RECIPE** keeps the old one and puts this one beside it.
+
+A recipe is yours, changed in CraftBeerPi, once you:
 
 - press **Save** on the Brew Steps page, which stores the brew steps *as they are
   now*, including your edits;
 - change a recipe in the Recipe Book and save it; or
 - clone it.
-
-An import of the same name then adds a new copy next to yours.
 
 ```bash
 curl http://<pi>:8000/recipe/                  # list the Recipe Book; "file" is each id
@@ -543,8 +567,7 @@ thereafter.
 | Boil runs at the wrong temperature | It comes from `steps_boil_temp`, not the recipe. |
 | A hop addition is missing | More than six boil additions — hops and miscs share six slots. On an unpatched 4.7.7 the sixth is also never announced. |
 | Whirlpool runs 15 min instead of what I wrote | Aroma `TIME` is ignored; the wait is hardcoded. |
-| Mash temperatures lost their decimals | Step temperatures are truncated to integers on import. |
 | Steps point at the wrong kettle | Kettles are resolved at import time. Re-import after changing them. |
-| My brew steps were replaced | An import replaces them. Save them to the Recipe Book first. |
+| My brew steps were replaced | LOAD replaces them. Save them to the Recipe Book first. |
 | A recipe I imported before 4.7.7.post30 is gone | Imports weren't kept then, and the next upload replaced the file. Import it again: it's kept now. |
-| "Recipe not kept" after an import | The recipe is your brew steps, but the Recipe Book couldn't be written (a full disk, say). Fix that, then press **Save** on the Brew Steps page. |
+| "Recipe not imported" after an import | Nothing went into the Recipe Book, and the brew steps are as they were. The notice says why (a full disk, say). |

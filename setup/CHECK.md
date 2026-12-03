@@ -14,10 +14,12 @@ here stops matching reality.
    changing (its kettle settings files, the Settings it read back). A setting marked "Not
    on the rig yet" that the update brought is on the rig now: say so, with its value.
 4. **What's open** in REBUILD-THE-RIG.md (backups, the Pi's model) and AI-SEED.md,
-   section 8.
+   section 8. Once the rig side reports the rev installed, say so in RELEASES.md (the
+   words at the top, and part 5), REBUILD-THE-RIG.md, part 2, and AI-SEED.md, sections 3
+   and 8.
 5. **What was built, and why**: add it to AI-SEED.md, section 3.
 6. **The release history** in RELEASES.md, part 5: the new rev, its date, what it brought,
-   and whether the rig has it.
+   and whether the rig has it. Take what it brings out of the "Next" row.
 7. **The repositories** in WORKSTATION.md, part 2: a new plugin, a new rig-followed branch,
    a repository that went private or public.
 8. **The coordinator's tools**: in the bench, run
@@ -31,10 +33,23 @@ here stops matching reality.
     its own: a branch `setup` made of the pushed `master` plus one commit with this
     folder, pushed to the fork. Once `master` is pushed, `setup` isn't needed.
 
+## Between rig updates
+
+When a change lands on the main lines that the rig hasn't had yet:
+
+1. **A new setting** goes into REBUILD-THE-RIG.md, part 1: in the settings table, or with
+   its kettle's settings, with the value the rig should have and why, marked "Not on the
+   rig yet".
+2. **What landed**: RELEASES.md, part 5's last row, "Next", lists it until a rev takes it.
+3. **What was built, and why**: AI-SEED.md, section 3, in the owner's words where he gave
+   them; a new standing rule in section 5; what the next rev must do on the rig in
+   section 8.
+
 ## What the check looks at
 
 `test_setup_guide.py` in the bench reads these files from
-`C:\src\personal\craftbeerpi4\setup` and fails when:
+`C:\src\personal\craftbeerpi4\setup`, or from the folder the environment variable
+CBPI_SETUP_DIR names (a worktree's copy, before it lands), and fails when:
 
 - the versions block in REBUILD-THE-RIG.md differs from the bench's
   `recommended-versions.txt`;

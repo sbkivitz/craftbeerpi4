@@ -10,9 +10,10 @@ says what the rig is.
   (`C:\src\personal\cbpi-testbench\rig-update.html`). Step-by-step commands to run on the
   Pi, generated from the repositories by `build_rig_page.py`, never typed by hand.
 - **Rev**: the page's revision number. It goes up by one every time the page is built.
-  Rev 72, published on 26 Nov 2026, is the newest. The rig runs rev 71, installed on
-  26 Nov 2026 but for BrewScribe dev61, which rev 72 adds with the web interface built again;
-  rev 70 was never installed.
+  Rev 72, published on 26 Nov 2026, is the newest, and the rig runs it: rev 71 went on
+  that evening, and rev 72's web interface and BrewScribe dev61 later the same night. Rev 70
+  was never installed. What has landed since rev 72 waits for the next rev (part 5's last
+  row).
 - **Version**: each package's own number. The forks of other people's plugins add
   `.postN` to the original's number (`0.0.9.post9`), so the original number stays theirs.
   The owner's own boilpower plugin numbers its releases the same way (`0.0.3.post12`).
@@ -191,7 +192,8 @@ way would be:
 | 69 | 19 Nov | core post48, web interface post25, PIDBoil post5, AutoTune post6, BrewStart 1.2.0.post7, BrewScribe dev48 (new on the rig) | Installed 21–22 Nov. The water test (step 11) was put off by the owner and hasn't been done |
 | 70 | 25 Nov | core post86, web interface post69, PIDHerms post10, BoilPower post14, BrewStart 1.3.0.post8, phone alerts 0.0.10.post3 (new on the rig), BrewScribe dev60; every install line at a commit; BrewStart's Start at fault fixed. A first rev 70, prepared on 22 Nov, was never published | Posted to the rig side on 25 Nov; not reported installed. Replaced by rev 71 |
 | 71 | 26 Nov | core post95, web interface post80, PIDHerms post12, BrewStart 1.3.0.post11, phone alerts 0.0.10.post4, BrewScribe dev61: no pump starts by itself, BeerSmith's strike drives BrewStart and MashIn, the strike water card, MashIn's row says HEATING while it heats to its pre-heat, liquid levels, typed figures warn and never refuse | Installed 26 Nov, but for BrewScribe dev61, left at dev48 until the owner approved it with rev 72. Its post80 web interface was stamped post79, built before its version was raised. The water test (step 11) put off again |
-| 72 | 26 Nov | rev 71 with web interface post81 (post80 built again with its own stamp; the HLT's liquid level after the strike water moves is CraftBeerPi's own figure) and BrewScribe dev61, approved by the owner without step 11's powered tests; step 4 checks the web interface's stamp | Posted to the rig side on 26 Nov; not yet reported installed. Carries the water test (step 11), still not done |
+| 72 | 26 Nov | rev 71 with web interface post81 (post80 built again with its own stamp; the HLT's liquid level after the strike water moves is CraftBeerPi's own figure) and BrewScribe dev61, approved by the owner without step 11's powered tests; step 4 checks the web interface's stamp | Installed 26 Nov, after a backup of BrewScribe's data; the rig's versions match the page. The water test (step 11) still not done |
+| Next | 26 Nov – 2 Dec | Landed, not on a page yet: core post96 to post102, web interface post82 to post88, PIDHerms post13, BrewStart 1.3.0.post13, BrewScribe dev64. The liquid level warnings' setting, `WATER_LEVEL_WARNINGS` (the rig is to have No); PUT /config on an unknown setting answers 404; MashIn's pre-heat takes off only the tun steel the moved water warms; the GRAIN line with ADJUST STRIKE TO; the jug of the HLT's own water, poured into the HLT with the malt; ADD THE MALT NOW; "recipe" in place of "BeerSmith" on the screens; Heat strike water first in every recipe on a HERMS (`AddStrikeWaterStep`); PIDHerms's `Rest_DeltaTemp`; the Campden reminder names the jug; no strike water card, the strike an ordinary setting in the recipe editor; SIMULATOR in place of SPEED; two recipes compared side by side | On the simulators since 2 Dec. Rev 73 when the owner says so |
 
 Before rev 65 the rig's last install was on 11 Oct (core 4.7.7.post1). The bench's git log
 for `rig-update.html` has every rev.

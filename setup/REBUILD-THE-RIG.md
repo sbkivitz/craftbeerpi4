@@ -31,14 +31,14 @@ anything else here.
   the wort returns to the tun, not in the grain bed.
 
 Sources: `RIG-NOTES.md` sections 16 and 18 and `AGENT-PRIMER.md` section 1 in the
-private test bench; the rig's reports of 9, 10, 11 Oct and 22 Nov 2026 in the private
+private test bench; the rig's reports of 9, 10, 11 Oct and 22 and 26 Nov 2026 in the private
 `cbpi-rig-comms` repository.
 
 ### The Pi
 
 | | |
 |---|---|
-| Model | **Not recorded.** The owner describes it as a Raspberry Pi 3 or older. It isn't a Pi 5: it uses the RPi.GPIO library, which CraftBeerPi installs on any Pi but a Pi 5. `cat /proc/device-tree/model` on the Pi says which it is: write it here. |
+| Model | Raspberry Pi 3 Model B Plus Rev 1.3, as `cat /proc/device-tree/model` said on 26 Nov 2026. It uses the RPi.GPIO library, which CraftBeerPi installs on any Pi but a Pi 5. |
 | Clock board | None. The Pi sets its clock from internet time servers after it starts. |
 | UPS | None. |
 | OS | Raspberry Pi OS "Trixie" (Debian 13) |
@@ -106,6 +106,11 @@ saved in `cbpi-rig-comms`, `rig/2026-11-22.md`):
   counts as Yes and rests the pump, so keep it No).
   The rig update page also recommends HLT_Kettle = the HLT and MashIn_Pump_Within 10;
   the rig doesn't have those two set yet, and the owner deferred the decision.
+  Rest_DeltaTemp comes with PIDHerms 0.0.9.post13, not on the rig yet: leave it blank, which
+  is 2 °F. With grain in, it is the most the HLT is held over the mash once the mash has
+  reached a rest, so the HLT's heat can't carry the mash over it. DeltaTemp stays 5.4: it
+  still sets how far over the HLT may run on a ramp. PID_HERMS reads only the mash tun's own
+  probe and `Temp_HLT`.
 - **Boil Kettle, BoilPower:** Boil_Threshold 210, Boil_Power 53, Max_Output 100, P, I
   and D empty (BoilPower then uses 14, 0.03 and 900), SampleTime 2.
 
@@ -129,8 +134,9 @@ From the Settings page. Checked on the rig on 22 Nov unless marked.
 | Whirlpool temperature (`steps_whirlpool_temp`) | 170 | The owner's choice for every recipe. Not read back from the rig |
 | Sparge step type (`steps_sparge`) | SpargeStep | Recommended by the rig update page, step 9. Not read back from the rig |
 | Add a mash out if the recipe has none (`AddMashOutStep`) | Yes | Recommended by the rig update page, step 9. Not read back from the rig |
-| Heat strike water first on a HERMS (`AddStrikeWaterStep`) | Yes | New with the Heat strike water step, Yes by default: every import and every LOAD of a recipe without one puts a BrewStart named Heat strike water first, its time left for Brew Day. At the first start with it, the Recipe Book's recipes got the step once; the book as it was is in `recipes-before-heat-strike-water-<date>` beside it, and `recipe_book_strike_water.json` says what changed. Not read back from the rig |
+| Heat strike water first on a HERMS (`AddStrikeWaterStep`) | Yes | Comes with cbpi4 4.7.7.post101, Yes by default: every import and every LOAD of a recipe without one puts a BrewStart named Heat strike water first, its time left for Brew Day. At the first start with it, the Recipe Book's recipes get the step once; the book as it was is kept in `recipes-before-heat-strike-water-<date>` beside it, and `recipe_book_strike_water.json` says what changed. Not on the rig yet |
 | Show liquid levels on Brew Day (`BREWDAY_LEVELS`) | Yes | The setting comes with rig update rev 71 (cbpi4 4.7.7.post93), Yes by default: the brew-day drawing shows the liquid in each vessel. On the rig since 26 Nov |
+| Warn about liquid levels (`WATER_LEVEL_WARNINGS`) | No | Comes with cbpi4 4.7.7.post96, Yes by default. No is the owner's choice for the rig: he watches the vessels himself, and CraftBeerPi can't see how much water is really in them. With No, nothing is said about HLT water that is under the HLT's least water or less than the mash water, or about a recipe that needs more than a vessel holds, and the drawing has no MIN mark; nothing is refused either way. Not on the rig yet: the update that brings it must set it to No |
 
 `SIM_TIME_SCALE` must not exist on the rig. Only the simulator plugin adds it, and it
 speeds up every timer. Never copy a settings folder from the workstation to the Pi.
@@ -139,9 +145,8 @@ speeds up every timer. Never copy a settings folder from the workstation to the 
 
 These are the versions rig update rev 72 recommends, published on 26 Nov 2026: rev 71's,
 with the web interface built again as 0.5.1a3.post81. The rig installed rev 71 on 26 Nov
-2026 and reported it back: all of the versions below but cbpi4gui, at 0.5.1a3.post80, and
-cbpi4-BrewScribe, left at 0.1.0.dev48 until the owner approved its move to 0.1.0.dev61 with
-rev 72. Until the rig reports rev 72 installed, it runs those.
+2026, and rev 72's web interface and BrewScribe 0.1.0.dev61 later that night, and reported
+all of the versions below installed.
 
 ```text
 RECOMMENDED VERSIONS rig-update.html rev 72
@@ -215,8 +220,8 @@ python3 --version
 cat /proc/device-tree/model; echo
 ```
 
-You should see `VERSION_CODENAME=trixie` and `Python 3.13.x`. Write the model line into the
-table in part 1.
+You should see `VERSION_CODENAME=trixie` and `Python 3.13.x`. If the model line differs from
+the one in part 1's table, a new Pi has taken the old one's place: write it there.
 
 ### 3.4 The tools CraftBeerPi needs to install
 
@@ -472,16 +477,23 @@ and don't start the server until part 7.
 
 ### 6.4 What exists today
 
-As of 23 Nov 2026 **there is no complete backup of the rig off the Pi.** The complete copy
-the rig update made on 21 Nov, `config.backup-complete-20261121-231314`, is on the Pi's own
-SD card. Off the Pi there are only:
+On 26 Nov 2026, before rev 71 went on, the rig-side AI made the backup in 6.2 with the
+server stopped: `cbpi-backup-20261126-223250.tgz`. It checked that the file holds the
+settings folder with BrewScribe's data, the logs, the list of installed packages, the
+service files and `config.txt`, and not `.git-credentials`. Copies are on the brewery laptop
+and in a OneDrive folder of the owner's; whether OneDrive has synced it hasn't been
+checked. Before rev 72 it backed up BrewScribe's data again the same way
+(`brewscribe-pre-dev61-20261126-231436.tgz`). The Pi also keeps
+`config.backup-rev71-20261126-223250` on its own SD card.
+
+Off the Pi there are also:
 
 - the three kettle settings files, in `cbpi-rig-comms`, `rig/2026-11-22.md`;
 - an export of the rig's actors, probes, kettles and settings from 11 Oct, in
-  `cbpi-rig-comms`, `rig/evidence-20261011/probe-fault-evidence.zip`;
-- whatever the rig-side AI keeps in its own session folder on the brewery laptop.
+  `cbpi-rig-comms`, `rig/evidence-20261011/probe-fault-evidence.zip`.
 
-The first backup in 6.2 closes that gap.
+Every copy is on that one laptop or its OneDrive. A copy kept somewhere else, such as a USB
+stick away from the brewery, would survive losing the laptop.
 
 ## 7. First power-on: check before anything can heat
 
@@ -564,10 +576,13 @@ or stopping the service or a kettle's AUTO, is for the owner, at the rig.
    ```
 
    The CraftBeerPi server should be the only program using the pins, and the boot settings
-   should show only the `dtoverlay=w1-gpio` line. The log's "This channel is already in
+   should show the `dtoverlay=w1-gpio` line and no `gpio=` or `dtparam=spi=on` line. The
+   rig's, on 26 Nov, also had `dtoverlay=vc4-kms-v3d`, `dtoverlay=dwc2,dr_mode=host` and
+   `dtoverlay=nospi10`. The log's "This channel is already in
    use, continuing anyway" warning is known on the rig and not yet explained: these checks
    are how to narrow it down (the coordinator's note to the rig of 22 Nov, in
-   `cbpi-rig-comms`, `workstation/2026-11-22.md`).
+   `cbpi-rig-comms`, `workstation/2026-11-22.md`). On 26 Nov they found the server alone on
+   the pins.
 
 8. The probes read: open the brew-day screen at `http://<the Pi's address>:8000`, and with
    every vessel at room temperature press **COMPARE PROBES**. Each row shows the offset from
@@ -602,8 +617,8 @@ backup in part 6 includes. BrewScribe 0.1.0.dev61 moves a database from 0.1.0.de
 version 5 on its first start, and 0.1.0.dev48 can't read version 5: going back means
 restoring the backup of `/home/pi/config/brewscribe` that step 11b takes first.
 
-**Not tested** here, as it needs the Pi's key. The line is rig update rev 72's step 11b's;
-the rig ran rev 69's, from `main`, on 22 Nov.
+**Not tested** here, as it needs the Pi's key. The line is rig update rev 72's step 11b's,
+which the rig installed on 26 Nov.
 
 ## 9. Check the result
 

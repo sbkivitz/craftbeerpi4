@@ -72,18 +72,22 @@ In the owner's words where he gave them.
 - **BrewStart** (Ready by): works out when to start heating so the water is hot by a set
   time. Since 1.3.0 it heats the HLT itself and then asks to move the strike water,
   because handing over to the mash tun's mash-in step had started the wort pump with an
-  empty tun. It heats to BeerSmith's strike temperature (the strike water card, below);
-  once the water is hot, its row says "Hot at 157.7 °F. Move it to the Mash Tun, connect
-  the hoses, then NEXT."
+  empty tun. It heats to the recipe's strike temperature (below); once the water is hot,
+  its row says "Hot at 163.7 °F. Move it to the Mash Tun, connect the hoses, then NEXT."
+  On a HERMS every recipe starts with one, named **Heat strike water**: "It seems like
+  BrewStart takes the place of a 'Heat Strike Water' step. Without it, the recipe I'm
+  looking at (8012) jumps right to mashIn... that's not correct." (2 Dec). Every import puts
+  it first, LOAD adds it to a recipe without one, and the Recipe Book's recipes get it once
+  (`AddStrikeWaterStep`, Yes by default). Its time is left blank for Brew Day.
 - **Pumps.** During mash-in the wort pump waits until the HLT is close: "only run the pump
   when the temp is approaching the target". No pump rests: "I don't want pump rest!"
   (PID_HERMS's `Pump_Rest` is No; left blank it counts as Yes). Any
   pump is off whenever its hoses or valves change: "Any time I need to change hoses or
   "valves" that respective pump should be off". Switching the HLT element on by hand must
   not start the HLT pump: "when I switch on the HLT element manually, the pump should not
-  come on automatically. What if it isn't primed or the hoses are not in place, etc." (the
-  fix is on the simulators; until it reaches the rig, the rig has
-  `HLT_PUMP_WITH_HEAT` set to No). And no pump starts by itself: "some steps auto start
+  come on automatically. What if it isn't primed or the hoses are not in place, etc." (on
+  the rig since rev 71; the rig keeps `HLT_PUMP_WITH_HEAT` at No until he decides
+  otherwise). And no pump starts by itself: "some steps auto start
   the pumps and some do not. It should be more consistent, leaning towards manual starting
   via a prompt except for the brewstart case running the hlt pump" (25 Nov). A step that
   needs a pump asks once ("Start the wort pump to recirculate.", **Start pump**), and
@@ -97,7 +101,8 @@ In the owner's words where he gave them.
 - **Recipes.** The Recipe Book keeps every import: "As soon as I loaded the v4 recipe, I
   cannot see the v3 recipe any longer in my recipe book." New recipe pages; an import no
   longer loads the recipe; each recipe keeps its own BeerXML file; odd character
-  encodings are read. The whirlpool temperature is 170 °F for every recipe.
+  encodings are read; two recipes can be compared side by side. The whirlpool temperature
+  is 170 °F for every recipe.
 - **Hardware page**: kettles, probes and switches by vessel, each switch with its pin and
   an ON/OFF button (an element's ON is one tap there, his choice); empty settings shown
   with what the logic uses instead; each kettle's settings saved to and loaded from a file.
@@ -114,26 +119,49 @@ In the owner's words where he gave them.
 - **Phone alerts**: everything that beeps also goes to his iPhone. "I don't like paying for
   things that are otherwise available for free. Let's build out ntfy." They are a second
   signal: "I don't really plan on leaving the brewery on a brew day".
-- **The strike water card** on Brew Day: "Calculating the strike water temperature is done
+- **The strike temperature** on Brew Day: "Calculating the strike water temperature is done
   by BeerSmith - I need to hone the process of importing it and then being able to
-  override it easily." BrewStart heats the HLT to BeerSmith's strike (157.7 °F for Test
-  Recipe v6c); the recipe's MashIn heats the moved water to a little less (155.7 °F)
-  before asking for the malt, because BeerSmith's figure already pays for warming a cold
-  tun and the HERMS warms it again. On the simulator v6c landed at 151.1 °F against its
-  152 °F rest, where heating both steps to the rest landed it at 147.7 °F. The card shows
-  MASH WATER, STRIKE and HLT WATER, each tagged BEERSMITH, YOURS, CHECK or REST; a tap
-  changes one, BEERSMITH'S puts it back, and ✕, Escape or a tap outside closes it
-  changing nothing: "I need to be able to get out of this screen", "give me the option to
-  set the mash water too". CHECK is CraftBeerPi's own forecast in one line, offering USE
-  only when it expects the mash more than 1 °F off the rest. Nothing asks where the grain
-  spent the night: the boil kettle's probe stands for it unless he types GRAIN TEMP. The
-  mash water's ratio is the mash water in force, less BeerSmith's water under the false
-  bottom, against the grain, everywhere it shows.
+  override it easily." The recipe's strike (BeerSmith's, from the file) is an ordinary
+  setting of Heat strike water: BrewStart heats the HLT to it, and the recipe's MashIn
+  heats the moved water to a little less before it asks for the malt, taking off only
+  BeerSmith's allowance for the tun steel the moved water warms, since the HERMS warms the
+  tun anyway. For Craftbeerpi Goldilocks Pale Ale, the bench's test recipe: 163.7 °F, then
+  161.3 °F, for a 152 °F rest. The figures are on the steps' rows ("163.7 °F · ready by
+  7:00 AM Sat · HLT 17.7 gal", "161.3 °F, then malt"); there is no strike water card, and
+  the screens call them the recipe's, not BeerSmith's. The strike, the mash water and the
+  grain weight are changed like any setting in the recipe editor, which says under the
+  strike what MashIn heats to. The grain is taken at the boil kettle's probe, less its
+  offset: "will milling the grain in the garage cool it down? Yes, I think.. so let's just
+  assume the grain is around garage probe temp" (2 Dec). Under BrewStart's row, before the
+  water moves, a **GRAIN** line speaks up only when BeerSmith's own strike sum with that
+  grain puts the mash more than 0.5 °F over the rest or 2 °F under it, with **ADJUST
+  STRIKE TO**; the row then says "adjusted" after the figure. A pre-heat stuck short of
+  its figure offers **ADD THE MALT NOW**.
+- **No overshoot**: "I think the most important thing is to not have the mash temperature
+  overshoot target sacchrification/rest steps" (2 Dec). A HERMS can heat the mash but
+  never cool it, so two things keep it off a rest's far side:
+  - **The jug.** The night before, after the Campden, he draws some of the HLT's water
+    into a jug and leaves it by the HLT, at the garage's temperature. At the malt he pours
+    it into the HLT, which cools the water the strike left there to about the rest.
+    CraftBeerPi works out how much, (HLT water − mash water) × (strike − rest) / (strike −
+    grain), never so much that the HLT drops under its least water: about 1.0 gal for
+    Goldilocks with 17.7 gal in the HLT and 60 °F grain. BrewStart's Campden reminder
+    names it, and MashIn's row says "Add the malt, then pour the jug into the HLT."
+  - **PIDHerms's `Rest_DeltaTemp`** (blank: 2 °F): with grain in, the HLT is held at most
+    that much over the mash once the mash reaches a rest. DeltaTemp still sets how far
+    over it may run on a ramp.
+
+  On the simulator, whole mashes without either went up to 1.17 °F over a 152 °F rest
+  (Goldilocks, 40 °F garage); with both, no more than 0.19 °F over any rest in 27 walks.
 - **Liquid levels** in Brew Day's drawing: a faint fill in each vessel, blue for water and
   gold for wort, worked out from the recipe and its steps ("≈"), or a volume typed into
   BrewScribe, marked READ until liquid next moves; MIN at each kettle's least water.
   Settings → Timers and alerts → "Show liquid levels on Brew Day" (`BREWDAY_LEVELS`), Yes
-  by default.
+  by default. The warnings about levels (HLT water under the HLT's least water or less
+  than the mash water, a recipe that needs more than a vessel holds, the MIN mark) have
+  their own setting beside it, "Warn about liquid levels" (`WATER_LEVEL_WARNINGS`), Yes by
+  default and No on the rig: "the software has no actual way of knowing anything about
+  the liquid levels" (2 Dec).
 - **FIGURES** (replaced Analytics): the brewery's own figures learned from past brews, as a
   ledger. USE applies a learned figure once two brews agree.
 - **Vessel measurements** (capacity, empty weight, material) on the Hardware page, all
@@ -145,9 +173,9 @@ In the owner's words where he gave them.
   run.
 - **The defect list**: `DEFECTS.md` in the bench. Every fault found, with an M or D
   number, how it was found, the fix and the test that would catch it again.
-- **Rig updates** rev 66 to 72: RELEASES.md has the history. Rev 71 went on the rig on 26 Nov,
-  all but BrewScribe dev61; rev 70 never did. Rev 72, published the same night, is rev 71
-  with the web interface built again (post81) and BrewScribe dev61, which the owner approved.
+- **Rig updates** rev 66 to 72: RELEASES.md has the history. Rev 71 and rev 72 (rev 71
+  with the web interface built again, post81, and BrewScribe dev61) went on the rig on
+  26 Nov; rev 70 never did.
 - **Fermenter work** was stopped on 19 Oct 2026. Don't touch it until he reopens it.
 
 ## 4. Who does what
@@ -231,15 +259,23 @@ These are the owner's standing rules. Follow each one; the reason is given where
     strike: a figure that looks wrong is taken, with one short line said once ("Leaves
     0.5 gal in the HLT, under its 3.0 gal minimum.", "Less than the 19.5 gal of mash
     water."), and SET always works. Only a figure CraftBeerPi can't take at all (blank, or
-    out of its range) keeps SET greyed. Nothing switches on a typed figure, so a refusal
+    out of its range) keeps SET greyed. With `WATER_LEVEL_WARNINGS` No, as on the rig, the
+    line isn't said either. Nothing switches on a typed figure, so a refusal
     protects nothing, and it left him stuck: "I need to be able to get out of this screen
     and it doesn't seem like I can without hitting cancel."
-19. **BeerSmith's strike temperature drives BrewStart and MashIn.** BrewStart heats the HLT
-    to it; the recipe's MashIn heats the moved water to a little less, worked out from
-    BeerSmith's own figures, so the tun's steel isn't paid for twice. CraftBeerPi's own
-    forecast is only a check: it offers USE when it expects the mash more than 1 °F off
-    the rest, and never sets or blocks anything by itself. Every figure he changes has
-    BEERSMITH'S as its way back.
+19. **The recipe's strike temperature drives BrewStart and MashIn.** BrewStart (Heat
+    strike water) heats the HLT to it; the recipe's MashIn heats the moved water to a
+    little less, worked out from the recipe's own figures, so the tun's steel isn't paid
+    for twice. The screens call it the recipe's, not BeerSmith's: BeerSmith is only where
+    the file came from. The one check on Brew Day is the GRAIN line, which takes the grain
+    at the boil kettle's probe and offers ADJUST STRIKE TO only when the mash would land
+    more than 0.5 °F over the rest or 2 °F under it. It never sets or blocks anything by
+    itself.
+20. **The mash never goes over a rest.** "I think the most important thing is to not have
+    the mash temperature overshoot target sacchrification/rest steps" (2 Dec). A HERMS
+    can't cool, so a strike a little high is worse than one a little low: the GRAIN line
+    speaks up sooner over the rest than under it, the jug cools what the strike leaves in
+    the HLT, and PIDHerms's `Rest_DeltaTemp` keeps the HLT close to the mash at a rest.
 
 ## 6. Rig safety
 
@@ -276,33 +312,35 @@ rig. The only difference is the address.
 
 ## 8. Still open
 
-- Rig update rev 72, published on 26 Nov: rev 71 (core 4.7.7.post95 on `master`,
+- Rig update rev 72 is on the rig since 26 Nov (core 4.7.7.post95, web interface post81,
   PIDHerms post12, BrewStart 1.3.0.post11, BoilPower post14, phone alerts 0.0.10.post4,
-  FIGURES, the recipe pages, 12-hour times, pumps that ask, the strike water card, liquid
-  levels) with web interface post81 and BrewScribe dev61. Rev 71 is on the rig but for
-  BrewScribe, still dev48; on a rig with rev 71, rev 72 installs only those two. Posted to
-  the rig side; not yet reported installed.
+  BrewScribe dev61). What has landed since (RELEASES.md, part 5's last row) waits for rev
+  73, when the owner says so. Rev 73 must set `WATER_LEVEL_WARNINGS` to No on the rig, and
+  its first start gives each Recipe Book recipe Heat strike water once, keeping a copy of
+  the book first.
 - Step 11 of rev 69, the supervised water test, was put off and hasn't been done. Rev 72
   carries it; the owner put it off again on 26 Nov.
-- The rig logs "This channel is already in use" for its pins; the cause is unknown. Read-
-  only checks to narrow it down were sent to the rig side on 22 Nov.
+- The rig logs "This channel is already in use" for its pins; the cause is unknown. The
+  read-only checks sent to the rig side on 22 Nov, run on 26 Nov, found the server alone on
+  the pins.
 - The probe offsets (mash tun +4.0, boil kettle +1.0 °F) are in question; nothing changes
   until they are checked against a trusted thermometer.
+- The mash tun's probe sits at the HERMS coil's outlet. The owner means to add a second
+  one at the tun's outlet. A drawing of a mash tun with two probes, one that the control
+  reads and one only to look at, waits for his choice; don't build it before.
 - `HLT_PUMP_WITH_HEAT` is No on the rig. Rev 71 is installed, so he decides whether it
   goes back to Yes. With rev 71, Yes runs the HLT pump only while BrewStart heats the
   strike water, and anything else heating the HLT asks for it.
 - The mash tun's `HLT_Kettle` and `MashIn_Pump_Within` aren't set on the rig; he deferred
   it.
-- The Pi's exact model isn't recorded, and there is no backup of the Pi off the Pi
-  (REBUILD-THE-RIG.md, part 6).
-- The strike water model needs measurements from the rig (coil, flow, losses), and the
-  HLT's overshoot in the 10 minutes after "Hot at": on the simulator, water moved at an
-  overshoot of about 2 °F landed the mash about 1 °F high.
+- The Pi's backups are all on the brewery laptop and its OneDrive (REBUILD-THE-RIG.md,
+  part 6.4). Its SD card is from 2015; moving the rig to a USB SSD is planned for
+  December.
+- Where the mash really lands on the rig: the rig side records it at the next real brew.
+  The strike is reworked only if the recipe's strike misses the rest by more than 2 °F.
 - Recipes in the Recipe Book imported before BeerSmith's strike drove MashIn have no
   MashIn pre-heat until their BeerSmith file is imported again with UPDATE. A BrewStart
-  saved with an older temperature shows YOURS and takes one BEERSMITH'S tap.
-- Changing the strike in the recipe editor (BrewStart's water temperature with its tag and
-  BEERSMITH'S, MashIn's pre-heat line) is being designed, not built.
+  saved with an older temperature keeps it until it is changed on Brew Steps.
 
 ## 9. Keeping this file current
 

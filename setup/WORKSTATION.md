@@ -37,7 +37,7 @@ Sign in to GitHub once, as the owner: `gh auth login`.
 | `_cbpi_plugins\cbpi4-PID_AutoTune` | https://github.com/sbkivitz/cbpi4-PID_AutoTune.git | `main` | Relay autotune |
 | `_cbpi_plugins\cbpi4-boilpower` | https://github.com/sbkivitz/cbpi4-boilpower.git | `master` | The boil kettle's logic (the owner's own plugin, not a fork) |
 | `_cbpi_plugins\cbpi4_BrewStart` | https://github.com/sbkivitz/cbpi4_BrewStart.git | the branch ending `/wall-clock-and-i18n` (the rig's); newer work on `next`, in the worktree `_cbpi_plugins\cbpi4_BrewStart-next` | Heats water by a set time |
-| `_cbpi_plugins\cbpi4-PushOver` | https://github.com/sbkivitz/cbpi4-PushOver.git | `phone-alerts` | Phone alerts (ntfy by default, or Pushover). Not on the rig yet: rig update rev 71 installs it |
+| `_cbpi_plugins\cbpi4-PushOver` | https://github.com/sbkivitz/cbpi4-PushOver.git | `phone-alerts` | Phone alerts (ntfy by default, or Pushover). On the rig since rig update rev 71 |
 | `_cbpi_plugins\cbpi4-simvessel` | https://github.com/sbkivitz/cbpi4-simvessel.git (private) | `master` | The simulated kettles. Never goes on the rig |
 | `_cbpi_plugins\cbpi4-BrewScribe` | https://github.com/sbkivitz/cbpi4-BrewScribe.git (private) | `main` = released; `impeccable-redesign` = development builds, in the worktree `_cbpi_plugins\cbpi4-BrewScribe-impeccable` | The brew-day log. Porter's (AI-SEED.md) |
 | `_cbpi_plugins\cbpi4-BM_PID_SmartBoilWithPump` | https://github.com/sbkivitz/cbpi4-BM_PID_SmartBoilWithPump.git | `main` | Not used |
@@ -237,8 +237,10 @@ Both run from their own environment, `C:\src\personal\sims-venv` (part 4).
 | 8000 | real time (1×) | the core from `C:\src\personal\craftbeerpi4` and the web interface installed in sims-venv | `C:\src\personal\cbpi-testbench\config` | `%TEMP%\cbpi-sim8000.log` |
 | 8012 | 60× (an hour in a minute) | the core from `craftbeerpi4-graphs` and the web interface build in `craftbeerpi4-ui-graphs` | a folder in `%TEMP%` whose name starts `cbpi-brewday-` and ends `-8012`, its `config` subfolder | `%TEMP%\cbpi-brewday-8012.log` |
 
-The speed is the `SIM_TIME_SCALE` setting in each one's settings. Both settings folders
-are kept out of git; their copy is in the bench's `coordination\sim-config` folder. 8012's
+The speed is the `SIM_TIME_SCALE` setting in each one's settings, which Brew Day's
+**SIMULATOR** button, in the title bar, sets; the same box resets the simulated vessels.
+Both settings folders are kept out of git; their copy is in the bench's
+`coordination\sim-config` folder. 8012's
 lives in `%TEMP%`, which Windows may clear: on a new PC, put it somewhere else, for example
 a `sim-8012` folder under `C:\src\personal`, and point the commands below at it.
 
@@ -337,7 +339,7 @@ $env:PYTHONPATH = "$files\wmi-bypass"
 & C:\src\personal\sims-venv\Scripts\python.exe "$files\verify-sims.py" <BrewScribe version> 8000 8012
 ```
 
-For example `0.1.0.dev60`. It checks the web interface, BrewScribe's page and API, the
+For example `0.1.0.dev64`. It checks the web interface, BrewScribe's page and API, the
 websocket, the logs, and that both simulators have the same switch behind each of Brew
 Day's buttons. It ends `N/N passed`.
 
@@ -356,8 +358,8 @@ for anything you start by hand.
 
 ## 8. The test bench
 
-`C:\src\personal\cbpi-testbench` holds about 285 test files (`test_*.py`), each a script
-that prints `N/M checks passed` and exits non-zero on a failure. 40 are `test_e2e_*`
+`C:\src\personal\cbpi-testbench` holds about 350 test files (`test_*.py`), each a script
+that prints `N/M checks passed` and exits non-zero on a failure. 43 are `test_e2e_*`
 walks: whole simulated brew days in a real server and browser, minutes each.
 
 - **One suite**, the safe way, under the shared lock:
@@ -378,7 +380,7 @@ walks: whole simulated brew days in a real server and browser, minutes each.
   ```
 
   It prints one table; `ok` and `part` count as passed.
-- **Negative controls** (`negative_controls.py`, about 660): each one puts a known fault
+- **Negative controls** (`negative_controls.py`, about 1,270): each one puts a known fault
   back into the product code, in memory only, and runs the suite that should catch it. A
   control the suite doesn't catch means the test is too weak. `run_all_tests.ps1 -Filter
   negative_controls -AllControls` runs them all, which takes hours.
@@ -409,10 +411,16 @@ README says to install it from its folder or its git URL, never editable.
 ## 10. Building the web interface
 
 The interface is a React app in `C:\src\personal\craftbeerpi4-ui\cbpi4gui`. The built
-bundle is committed (`cbpi4gui\build`), so the rig needs no build step.
+bundle is committed (`cbpi4gui\build`), so the rig needs no build step. Each bundle is
+stamped with its version and the commit it was built from (`config-overrides.js` reads
+`version.py` and git), and the brew-day screen shows that stamp in small type, so the order
+of these steps matters.
 
 1. Once, after cloning: `cd C:\src\personal\craftbeerpi4-ui\cbpi4gui` then `npm ci`.
-2. Build into a side folder, so a running 8012 doesn't serve a half-written build:
+2. Commit the source change first. The stamp names the commit the build is made from.
+3. Raise the version in `cbpi4gui\version.py` (for example `0.5.1.a3.post40` to
+   `0.5.1.a3.post41`). Don't commit it yet: the build reads it from the file.
+4. Build into a side folder, so a running 8012 doesn't serve a half-written build:
 
    ```powershell
    cd C:\src\personal\craftbeerpi4-ui\cbpi4gui
@@ -420,14 +428,17 @@ bundle is committed (`cbpi4gui\build`), so the rig needs no build step.
    ```
 
    About a minute. "Compiled with warnings" is normal; the warnings are old ones.
-3. Swap it in: rename `build` to `build-old`, `build-next` to `build`, then delete
+5. Swap it in: rename `build` to `build-old`, `build-next` to `build`, then delete
    `build-old`.
-4. Raise the version in `cbpi4gui\version.py` (for example `0.5.1.a3.post40` to
-   `0.5.1.a3.post41`) and commit the version and the new build together, in one commit.
+6. Commit the version and the new build together, in one commit named for it, such as
+   "Build 0.5.1.a3.post41: …". The new `build\static\js\main.*.js` should hold
+   `0.5.1.a3.post41+` followed by the source commit from step 2; the bench's
+   `test_ui_bundle_stamp.py` checks it. A bundle built before the version was raised says
+   the old number.
 
 **Not tested** while writing this (a build would have changed the repository). Source: the
-coordinator's notes for each build from checkpoint 32 on, and `package.json`'s `build`
-script.
+coordinator's notes for each build from checkpoint 32 on, `package.json`'s `build`
+script, and `config-overrides.js`.
 
 ## 11. Pushing to GitHub
 
