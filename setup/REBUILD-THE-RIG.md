@@ -129,6 +129,7 @@ From the Settings page. Checked on the rig on 22 Nov unless marked.
 | Whirlpool temperature (`steps_whirlpool_temp`) | 170 | The owner's choice for every recipe. Not read back from the rig |
 | Sparge step type (`steps_sparge`) | SpargeStep | Recommended by the rig update page, step 9. Not read back from the rig |
 | Add a mash out if the recipe has none (`AddMashOutStep`) | Yes | Recommended by the rig update page, step 9. Not read back from the rig |
+| Heat strike water first on a HERMS (`AddStrikeWaterStep`) | Yes | New with the Heat strike water step, Yes by default: every import and every LOAD of a recipe without one puts a BrewStart named Heat strike water first, its time left for Brew Day. At the first start with it, the Recipe Book's recipes got the step once; the book as it was is in `recipes-before-heat-strike-water-<date>` beside it, and `recipe_book_strike_water.json` says what changed. Not read back from the rig |
 | Show liquid levels on Brew Day (`BREWDAY_LEVELS`) | Yes | The setting comes with rig update rev 71 (cbpi4 4.7.7.post93), Yes by default: the brew-day drawing shows the liquid in each vessel. On the rig since 26 Nov |
 
 `SIM_TIME_SCALE` must not exist on the rig. Only the simulator plugin adds it, and it

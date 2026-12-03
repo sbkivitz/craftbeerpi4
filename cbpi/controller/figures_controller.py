@@ -576,6 +576,13 @@ class FiguresController:
         self._made = made
         return made
 
+    def known_brews(self):
+        """(the brews as GET /figures sends them, the answer's head) as last worked out, from before a restart too
+        (LAST), or None when none have been. Works nothing out: quick, and safe while CraftBeerPi starts. A new Heat
+        strike water step takes the water of the newest brew that recorded it (strike_water_step.past_water)."""
+        made = self._made or self._kept()
+        return None if made is None else (made[0], made[2])
+
     def _keep(self, made):
         public, records, head, params = made
         try:

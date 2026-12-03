@@ -42,6 +42,7 @@ from cbpi.controller.satellite_controller import SatelliteController
 from cbpi.controller.sensor_controller import SensorController
 from cbpi.controller.step_controller import StepController
 from cbpi.controller.strike_controller import StrikeController
+from cbpi.controller import strike_water_step
 from cbpi.controller.system_controller import SystemController
 from cbpi.controller.timers_controller import TimersController
 from cbpi.controller.upload_controller import UploadController
@@ -438,6 +439,9 @@ class CraftBeerPi:
         await self.strike.init()
         # Figures hears the recipe finish, to tell the screens a brew ended.
         await self.figures.init()
+        # Once, on a HERMS: a Heat strike water step first in each Recipe Book recipe that has none, a copy of the
+        # book kept beside it first. Before anything is served, so no page edits the book meanwhile.
+        strike_water_step.fix_book(self)
         await self.call_initializer(self.app)
         await self.dashboard.init()
 

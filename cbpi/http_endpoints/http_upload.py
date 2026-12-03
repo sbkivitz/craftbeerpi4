@@ -68,7 +68,7 @@ class UploadHttpEndpoints:
           type: "string"
         responses:
             "200":
-                description: "kept in the Recipe Book: {name, file, replaced, warnings: [{title, text}]}"
+                description: "kept in the Recipe Book: {name, file, replaced, warnings: [{title, text}]}, and strike_water (the settings of the Heat strike water step the import put first, on a HERMS) when it put one"
             "400":
                 description: "not imported, nothing added to the Recipe Book: {error: recipe not imported, detail}"
         """
@@ -79,8 +79,9 @@ class UploadHttpEndpoints:
 
     @staticmethod
     def _import_result(ok, result):
-        """200 and {"name", "file", "replaced", "warnings"} - the recipe kept in the Recipe Book, the brew steps
-        left as they are - or 400 {"error": "recipe not imported", "detail"}: why nothing was added to the book.
+        """200 and {"name", "file", "replaced", "warnings"}, and "strike_water" where it put one first - the recipe
+        kept in the Recipe Book, the brew steps left as they are - or 400 {"error": "recipe not imported", "detail"}:
+        why nothing was added to the book.
 
         Answering 200 whatever happened would report a recipe that could not
         be read as imported.
@@ -124,7 +125,7 @@ class UploadHttpEndpoints:
 
         responses:
             "200":
-                description: "kept in the Recipe Book: {name, file, replaced, warnings: [{title, text}]}; for update also {updated: true, steps: kept or file, loaded}"
+                description: "kept in the Recipe Book: {name, file, replaced, warnings: [{title, text}]}, and strike_water (the settings of the Heat strike water step the import put first, on a HERMS) when it put one; for update also {updated: true, steps: kept or file, loaded}"
             "400":
                 description: "not imported, nothing added to (or, for update, changed in) the Recipe Book: {error: recipe not imported, detail}"
         """
@@ -188,7 +189,7 @@ class UploadHttpEndpoints:
 
         responses:
             "200":
-                description: "kept in the Recipe Book: {name, file, replaced, warnings: [{title, text}]}"
+                description: "kept in the Recipe Book: {name, file, replaced, warnings: [{title, text}]}, and strike_water (the settings of the Heat strike water step the import put first, on a HERMS) when it put one"
             "400":
                 description: "not imported, nothing added to the Recipe Book: {error: recipe not imported, detail}"
         """
@@ -255,7 +256,7 @@ class UploadHttpEndpoints:
 
         responses:
             "200":
-                description: "kept in the Recipe Book: {name, file, replaced, warnings: [{title, text}]}"
+                description: "kept in the Recipe Book: {name, file, replaced, warnings: [{title, text}]}, and strike_water (the settings of the Heat strike water step the import put first, on a HERMS) when it put one"
             "400":
                 description: "not imported, nothing added to the Recipe Book: {error: recipe not imported, detail}"
         """

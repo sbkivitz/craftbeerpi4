@@ -543,6 +543,35 @@ class ConfigUpdate(CBPiExtension):
             except Exception as e:  # noqa: BLE001
                 logger.warning("Unable to update config: %s", e)
 
+        # On a HERMS the strike water heats in the HLT before MashIn, which a
+        # recipe file has no step for: a Heat strike water step, a BrewStart,
+        # goes first (cbpi/controller/strike_water_step.py). Description and
+        # options refreshed with each version.
+        AddStrikeWater = self.cbpi.config.get("AddStrikeWaterStep", None)
+        strike_water_description = (
+            "Yes: on a HERMS, where the mash is heated through the HLT, a recipe starts with Heat strike water, a "
+            "BrewStart that heats the strike water in the HLT and holds it until you press NEXT. Every import adds "
+            "it, LOAD adds it to a recipe that has no BrewStart and no MashIn on the HLT, and the Recipe Book's "
+            "recipes got it once, a copy of the book kept beside it. Its time is left for Brew Day: it heats "
+            "nothing until you set it or press HEAT NOW. No: recipes as they are")
+        if AddStrikeWater is None or CONFIG_STATUS is None or CONFIG_STATUS != self.version:
+            if AddStrikeWater is None:
+                logger.info("INIT AddStrikeWaterStep")
+            try:
+                await self.cbpi.config.add(
+                    "AddStrikeWaterStep",
+                    AddStrikeWater if AddStrikeWater is not None else "Yes",
+                    type=ConfigType.SELECT,
+                    description=strike_water_description,
+                    source="steps",
+                    options=[
+                        {"label": "Yes", "value": "Yes"},
+                        {"label": "No", "value": "No"},
+                    ],
+                )
+            except Exception as e:  # noqa: BLE001
+                logger.warning("Unable to update config: %s", e)
+
         # What the grain keeps of the water, which a BeerXML file has no field
         # for: with a recipe's volume before the boil, the HLT's water for a new
         # BrewStart (the recipe pages work it out). In the brewery's units. The

@@ -44,6 +44,7 @@ miss if you are watching the upload instead.
 | `steps_boil_temp` | boil target — **not** taken from the recipe | `99` °C / `212` °F |
 | `steps_cooldown_temp` | temperature the cooldown step alerts at | `20` °C / `68` °F |
 | `AddMashInStep` | insert a mash-in step if the recipe has none | `Yes` |
+| `AddStrikeWaterStep` | on a HERMS, put a "Heat strike water" step first (see below) | `Yes` |
 | `AutoMode` | start/stop kettle logic automatically per step | `Yes` |
 | `steps_mashin`, `steps_mash`, `steps_boil`, `steps_cooldown` | override step types | built-in types |
 
@@ -123,6 +124,30 @@ for the following rest does not start until you confirm.
 
 If no zero-time step exists and `AddMashInStep` is `Yes`, one is inserted using the
 first step's temperature.
+
+#### Heat strike water, on a HERMS
+
+No recipe file has a step that heats the strike water: BeerSmith's BeerXML gives only
+the mash steps, the first infusion carrying the strike temperature, and so do Kleiner
+Brauhelfer, MMuM and Brewfather. On a HERMS the mash tun is heated through the HLT, so
+the strike water has to be heated in the HLT and moved to the mash tun before MashIn.
+With `AddStrikeWaterStep` `Yes` (the default), on a brewery whose mash tun runs a HERMS
+logic such as `PID_HERMS`, or shares the HLT's element:
+
+- every import puts a step named **Heat strike water**, a BrewStart, first;
+- LOAD puts one first in the brew steps of a recipe that has no BrewStart and no MashIn
+  on the HLT; the Recipe Book's copy stays as it is;
+- once, when CraftBeerPi starts, each Recipe Book recipe without one gets one. A copy of
+  the book is kept beside it first (`recipes-before-heat-strike-water-<date>`), and
+  `recipe_book_strike_water.json` in the config folder records what changed, so it never
+  runs twice.
+
+The step heats the HLT to BeerSmith's strike temperature (else the MashIn's), with the
+recipe's water for the HLT, strike and sparge, plus the least the HLT keeps over its
+element and coil. The HLT, its element's watts and the Campden reminder come from the
+newest BrewStart CraftBeerPi has. Its time is left blank: it heats nothing until you set
+the time on Brew Day or press HEAT NOW, and holds the water until you press NEXT.
+On any other brewery, or with `AddStrikeWaterStep` `No`, recipes come in as they are.
 
 > **Step temperatures are truncated to whole numbers on import.** `67.5` becomes
 > `67`. If you mash at half degrees, edit the step after importing.

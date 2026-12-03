@@ -23,6 +23,7 @@ from cbpi.api.base import CBPiBase
 from cbpi.api.config import ConfigType
 from cbpi.api.dataclasses import (Actor, Kettle, NotificationAction,
                                   NotificationType, Sensor)
+from cbpi.controller import strike_water_step
 from cbpi.controller.kettle_controller import KettleController
 from cbpi.controller.recipe_controller import UpdateRefused
 from cbpi.controller.step_controller import StepController
@@ -198,6 +199,8 @@ class UploadController:
                 return self._not_imported(
                     "The {} recipe was not imported: {}.".format(label, error))
             staged["steps"] = self._with_mash_out(staged["steps"])
+            staged["steps"], strike = strike_water_step.for_import(self.cbpi, staged["steps"],
+                                                                   staged.get("mash_numbers"), staged["name"])
             basic = {"name": staged["name"], "author": self.cbpi.config.get("AUTHOR", "John Doe")}
             if staged.get("without_reminder"):
                 basic[StepController.NO_REMINDER_KEY] = staged["without_reminder"]
@@ -224,11 +227,14 @@ class UploadController:
                     "The {} recipe could not be kept in the Recipe Book: {}.".format(label, e))
             kept = ("Its earlier copy in your Recipe Book was replaced." if replaced
                     else "Kept in your Recipe Book.")
+            if strike is not None:
+                kept = "{} {}".format(kept, strike_water_step.IMPORT_WORDS)
             self.cbpi.notify("{} recipe imported".format(label),
                              "{}. {}".format(staged["name"], kept), NotificationType.INFO)
             for title, text in held:
                 self._warn_brewer(title, text)
             return True, dict(name=staged["name"], file=file_id, replaced=bool(replaced),
+                              **({"strike_water": strike["props"]} if strike is not None else {}),
                               warnings=[dict(title=title, text=text) for title, text in held])
 
     async def _update_book(self, file_id, data, label, staged, held, capacity):
@@ -358,24 +364,10 @@ class UploadController:
         return found if math.isfinite(found) else None
 
     def hlt_water(self, numbers):
-        """The water a recipe needs in the HLT, worked out as the recipe pages work it out (recipeWater): its volume
-        before the boil (mash_numbers' boil_l, less top_up_kettle_l), what the grain keeps (grain_kg by
-        GRAIN_ABSORPTION, in gal/lb on F, L/kg on C) and the lauter dead space (lauter_dead_l). In the brewery's
-        volume unit: {"total", "before", "kept", "lost", "unit"}, unit "gal" on F and "L" on C. None without a volume
-        before the boil, a grain weight or GRAIN_ABSORPTION."""
-        numbers = numbers if isinstance(numbers, dict) else {}
-        absorption = self._figure(self.cbpi.config.get("GRAIN_ABSORPTION", None))
-        boil, grain = self._figure(numbers.get("boil_l")), self._figure(numbers.get("grain_kg"))
-        if boil is None or grain is None or absorption is None:
-            return None
-        gallons = str(self.cbpi.config.get("TEMP_UNIT", "C")).upper() == "F"
-        per_kg = absorption * self.GAL_L / self.LB_KG if gallons else absorption
-        before = boil - (self._figure(numbers.get("top_up_kettle_l")) or 0)
-        kept = grain * per_kg
-        lost = self._figure(numbers.get("lauter_dead_l")) or 0
-        to_unit = self.GAL_L if gallons else 1.0
-        return dict(total=(before + kept + lost) / to_unit, before=before / to_unit, kept=kept / to_unit,
-                    lost=lost / to_unit, unit="gal" if gallons else "L")
+        """The water a recipe needs in the HLT, strike and sparge: cbpi.controller.strike_water_step.hlt_water, which
+        a new Heat strike water step's water is worked out with too. {"total", "before", "kept", "lost", "unit"} in
+        the brewery's volume unit, or None."""
+        return strike_water_step.hlt_water(self.cbpi, numbers)
 
     def mash_volume(self, numbers):
         """What the mash tun holds at its fullest: the water the mash steps add (mash_numbers' infusions_l, every

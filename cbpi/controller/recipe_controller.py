@@ -13,6 +13,7 @@ from cbpi.api.beerxml import name_key
 from cbpi.api.dataclasses import NotificationType
 from cbpi.api.persist import atomic_write_bytes, atomic_write_text
 from cbpi.api.strike import follows_beersmith
+from cbpi.controller import strike_water_step
 
 from ..api.step import StepMove, StepResult, StepState
 
@@ -367,11 +368,15 @@ class RecipeController:
 
     async def brew(self, name):
         """LOAD: make the book recipe `name` the brew steps, which then know they are its copy, and when it was
-        loaded (StepController.load_recipe). Raises StepRunning, changing nothing, while a step runs."""
+        loaded (StepController.load_recipe). On a HERMS, a recipe with no step heating the strike water gets a Heat
+        strike water step first, for this brew (strike_water_step.for_brew); the book's copy stays as it is. Raises
+        StepRunning, changing nothing, while a step runs."""
         recipe_path = self.cbpi.config_folder.get_recipe_file_by_id(name)
         with open(recipe_path) as file:
             data = yaml.load(file, Loader=yaml.FullLoader)
-        await self.cbpi.step.load_recipe(data, book_file=name, book_modified=os.path.getmtime(recipe_path))
+        modified = os.path.getmtime(recipe_path)
+        strike_water_step.for_brew(self.cbpi, data)
+        await self.cbpi.step.load_recipe(data, book_file=name, book_modified=modified)
 
     async def clone(self, id, new_name):
         recipe_path = self.cbpi.config_folder.get_recipe_file_by_id(id)

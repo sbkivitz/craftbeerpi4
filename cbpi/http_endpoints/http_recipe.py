@@ -132,7 +132,9 @@ class RecipeHttpEndpoints:
           then has book_file (this file), loaded_at (when, on CraftBeerPi's clock) and book_modified (the file's
           modified time as GET /recipe/ gives it); and, for a recipe imported from BeerXML, source_xml (the BeerXML
           file the book keeps for it, relative to the config folder) and source_xml_recipe (the recipe's NAME in it),
-          and the recipe's mash_numbers, mash_additions, sparge_additions, mash_ph and yeasts as the import kept them"
+          and the recipe's mash_numbers, mash_additions, sparge_additions, mash_ph and yeasts as the import kept them.
+          On a HERMS (AddStrikeWaterStep Yes), a recipe with no BrewStart and no MashIn on the HLT gets a Heat strike
+          water step first, a BrewStart with its time left blank; the book's copy stays as it is"
         tags:
         - Recipe
         parameters:
