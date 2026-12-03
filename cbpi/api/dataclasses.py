@@ -165,6 +165,10 @@ class Kettle:
     # What is fitted to it, each None when nothing is: a steam condenser on its lid ("fitted"), and its name.
     condenser: object = None
     condenser_name: object = None
+    # Where its own probe, the one its logic reads, sits ("herms_outlet" or "tun_outlet"), and a second probe that is
+    # only shown, each None when not given (cbpi.api.kettle_probes). Nothing in control reads them.
+    probe_at: object = None
+    info_sensor: object = None
 
     def __str__(self):
         return "name={} props={} temp={}".format(
@@ -201,6 +205,8 @@ class Kettle:
             specific_heat=self.specific_heat,
             condenser=self.condenser,
             condenser_name=self.condenser_name,
+            probe_at=self.probe_at,
+            info_sensor=self.info_sensor,
         )
 
 

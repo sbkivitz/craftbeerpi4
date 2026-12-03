@@ -4,6 +4,7 @@ from urllib.parse import quote
 from aiohttp import web
 from cbpi.api import *
 from cbpi.api import presence
+from cbpi.api import kettle_probes
 from cbpi.api.dataclasses import Kettle, Props
 from cbpi.controller import kettle_file
 from cbpi.controller.kettle_controller import KettleController
@@ -115,6 +116,9 @@ class KettleHttpEndpoints:
                 description: successful operation
         """
         data = await request.json()
+        no = kettle_probes.refused(data, data.get("sensor") if isinstance(data, dict) else None)
+        if no:
+            return web.json_response(no, status=400)
 
         kettle = Kettle(
             name=data.get("name"),
@@ -124,6 +128,7 @@ class KettleHttpEndpoints:
             props=Props(data.get("props", {})),
             type=data.get("type"),
             **self.controller.measures(data),
+            **self.controller.probes(data, sensor=data.get("sensor")),
         )
         response_data = await self.controller.add(kettle)
         return web.json_response(data=response_data.to_dict())
@@ -132,10 +137,11 @@ class KettleHttpEndpoints:
     async def http_vessel(self, request):
         """
         ---
-        description: "Save only what a kettle measures and has fitted: capacity, min_water, empty_weight, material,
-          specific_heat, condenser and condenser_name. Each field the body has is saved, null clearing it; one it
-          leaves out stays. Nothing else changes, and the kettle's AUTO goes on as it was, unlike PUT /kettle/{id},
-          which stops it."
+        description: "Save only what a kettle measures and has fitted (capacity, min_water, empty_weight, material,
+          specific_heat, condenser and condenser_name), where its own probe sits (probe_at) and its info-only probe
+          (info_sensor). Each field the body has is saved, null clearing it; one it leaves out stays. Nothing else
+          changes, and the kettle's AUTO goes on as it was, unlike PUT /kettle/{id}, which stops it: nothing in control
+          reads probe_at or info_sensor (cbpi.api.kettle_probes)."
         tags:
         - Kettle
         parameters:
@@ -164,11 +170,19 @@ class KettleHttpEndpoints:
                 type: string
               condenser_name:
                 type: string
+              probe_at:
+                type: string
+                description: "herms_outlet or tun_outlet: where the kettle's own probe sits. Null for herms_outlet"
+              info_sensor:
+                type: string
+                description: "A second probe's id, only shown on Brew Day; never the kettle's own probe. Null for none"
         responses:
             "200":
                 description: the kettle, as GET /kettle/ lists it
             "400":
-                description: "the body isn't a JSON object: error bad_body, detail"
+                description: "the body isn't a JSON object (error bad_body), probe_at isn't a place (bad_probe_at),
+                  info_sensor isn't an id (bad_info_sensor) or is the kettle's own probe (info_sensor_is_control):
+                  {error, detail}, and nothing is saved"
             "404":
                 description: no such kettle
         """
@@ -181,7 +195,14 @@ class KettleHttpEndpoints:
             return web.json_response(status=400, data={
                 "error": "bad_body",
                 "detail": "Send the measurements to save: {\"capacity\", \"min_water\", \"empty_weight\", \"material\", "
-                          "\"specific_heat\", \"condenser\", \"condenser_name\"}, any of them."})
+                          "\"specific_heat\", \"condenser\", \"condenser_name\", \"probe_at\", \"info_sensor\"}, any "
+                          "of them."})
+        kept = self.controller.find_by_id(id)
+        if kept is None:
+            return _no_kettle(id)
+        no = kettle_probes.refused(data, kept.sensor)
+        if no:
+            return web.json_response(no, status=400)
         item = await self.controller.save_measures(id, data)
         if item is None:
             return _no_kettle(id)
@@ -235,12 +256,26 @@ class KettleHttpEndpoints:
               condenser_name:
                 type: string
                 description: "The condenser's name, as Brew Day says it. Null for steam condenser; left out, kept"
+              probe_at:
+                type: string
+                description: "herms_outlet or tun_outlet: where its own probe sits. Null for herms_outlet; left out, kept"
+              info_sensor:
+                type: string
+                description: "A second probe's id, only shown on Brew Day, never its own probe. Null for none; left
+                  out, kept, unless its own probe is now that one"
         responses:
             "200":
                 description: successful operation
+            "400":
+                description: "probe_at isn't a place, or info_sensor isn't an id or is the probe it sends as its own:
+                  {error, field, detail}, and nothing is saved"
         """
         id = request.match_info["id"]
         data = await request.json()
+        no = kettle_probes.refused(data, data.get("sensor") if isinstance(data, dict) else None)
+        if no:
+            return web.json_response(no, status=400)
+        kept = self.controller.find_by_id(id)
         kettle = Kettle(
             id=id,
             name=data.get("name"),
@@ -249,7 +284,8 @@ class KettleHttpEndpoints:
             agitator=data.get("agitator"),
             props=Props(data.get("props", {})),
             type=data.get("type"),
-            **self.controller.measures(data, kept=self.controller.find_by_id(id)),
+            **self.controller.measures(data, kept=kept),
+            **self.controller.probes(data, kept=kept, sensor=data.get("sensor")),
         )
         return web.json_response(data=(await self.controller.update(kettle)).to_dict())
 

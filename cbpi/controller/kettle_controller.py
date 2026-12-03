@@ -3,7 +3,7 @@ import logging
 import math
 from collections.abc import Mapping
 
-from cbpi.api import clock, kettle_measures, presence
+from cbpi.api import clock, kettle_measures, kettle_probes, presence
 from cbpi.api.dataclasses import Kettle, Props
 from cbpi.controller import kettle_file
 from cbpi.controller.basic_controller2 import BasicController
@@ -84,6 +84,7 @@ class KettleController(BasicController):
             target_temp=data.get("target_temp", 0),
             props_by_type=self._stored_settings(data.get("props_by_type")),
             **self.measures(data),
+            **self.probes(data, sensor=data.get("sensor")),
         )
 
     @staticmethod
@@ -97,15 +98,37 @@ class KettleController(BasicController):
             for field in kettle_measures.FIELDS
         }
 
+    @staticmethod
+    def probes(data, kept=None, sensor=None):
+        """{field: value} of where the kettle's own probe sits and its info-only probe (kettle_probes.FIELDS) in
+        `data`, as kettle.json keeps them (kettle_probes.stored). One `data` doesn't have is the kettle `kept`'s, or
+        blank, as measures() does. An info-only probe that is `sensor`, the kettle's own probe, is dropped: one probe
+        can't be both, and the kettle's own is the one its logic reads. A request that sets both to the same probe is
+        refused before this (kettle_probes.refused); this is a page that doesn't know info_sensor choosing the info
+        probe as the kettle's own, or a hand-edited kettle.json. Never raises."""
+        data = data if isinstance(data, Mapping) else {}
+        found = {
+            field: kettle_probes.stored(field, data[field]) if field in data else getattr(kept, field, None)
+            for field in kettle_probes.FIELDS
+        }
+        if found["info_sensor"] and found["info_sensor"] == sensor:
+            logging.info("Kettle %s: %s is its own probe now, so it has no info-only probe",
+                         getattr(kept, "name", None) or data.get("name") or "", sensor)
+            found["info_sensor"] = None
+        return found
+
     async def save_measures(self, id, data):
-        """Save only what kettle `id` measures, from `data` (PUT /kettle/{id}/vessel): each field it has, as
-        measures() keeps it; one it leaves out stays. Nothing else about the kettle changes, and its logic is
-        neither stopped nor started, unlike update(): AUTO goes on heating as it was, so a pot's size can be put
-        right mid-brew. Saved and sent to every page. -> the kettle, or None for an unknown id."""
+        """Save only what kettle `id` measures, where its probe sits and its info-only probe, from `data` (PUT
+        /kettle/{id}/vessel): each field it has, as measures() and probes() keep it; one it leaves out stays. Nothing
+        else about the kettle changes, and its logic is neither stopped nor started, unlike update(): AUTO goes on
+        heating as it was, so a pot's size can be put right mid-brew, and an info-only probe chosen, as nothing in
+        control reads it. Saved and sent to every page. -> the kettle, or None for an unknown id."""
         item = self.find_by_id(id)
         if item is None:
             return None
         for field, value in self.measures(data, kept=item).items():
+            setattr(item, field, value)
+        for field, value in self.probes(data, kept=item, sensor=item.sensor).items():
             setattr(item, field, value)
         await self.save()
         return item
@@ -569,5 +592,6 @@ class KettleController(BasicController):
             target_temp=item.target_temp,
             props_by_type=dict(getattr(item, "props_by_type", None) or {}),
             **self.measures(after.get("measurements"), kept=item),
+            **self.probes({}, kept=item, sensor=after["sensor"]),
         ))
         return loaded, result
