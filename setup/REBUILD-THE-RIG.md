@@ -135,15 +135,22 @@ The HLT and the mash tun share the HLT element. Never run both kettles' AUTO at 
 would fight over the element every second.
 
 Each kettle's settings, as the rig held them on 22 Nov 2026 (its own settings-file export,
-saved in `cbpi-rig-comms`, `rig/2026-11-22.md`):
+saved in `cbpi-rig-comms`, `rig/2026-11-22.md`), with the change rig update rev 73 makes:
 
 - **HLT, PIDBoil:** P 15, I 0.004167, D 0, SampleTime 2, Max_Output 100,
-  Boil_Threshold 208, Max_Boil_Output 85, Boil_Plateau_Minutes 0.
+  Boil_Threshold 208, Max_Boil_Output 85, Boil_Plateau_Minutes 0. Rev 73 doesn't change
+  these: PIDBoil reads only its own P, I and D, so Heat strike water heats the HLT as before.
 - **Mash Tun, PID_HERMS:** HLT_Sensor `Temp_HLT`, DeltaTemp 5.4, MashIn_DeltaTemp 12,
-  P 2, I .005, D 0, HLT_P 15, HLT_I .004167, HLT_D 0, SampleTime 2, Max_Pump_Temp 207,
+  P 2, I .005, D 0, HLT_P 20, HLT_I 0.01, HLT_D 0, SampleTime 2, Max_Pump_Temp 207,
   Max_Output 100, Max_Boil_Output 85, Max_Boil_Temp 208.4, Max_PID_Temp 190.4,
   Sensor_Stale_Seconds 600, Rest_Interval 600, Rest_Time 60, Pump_Rest No (left blank it
   counts as Yes and rests the pump, so keep it No).
+  Rig update rev 73 changes HLT_P from 15 and HLT_I from 0.004167, what the rig held until
+  then: check a rebuild from before rev 73 against 15 / 0.004167 / 0. The owner decided on
+  4 Dec. With 15 and 0.004167 the HLT sat 1 to 2 °F under its own target while the mash held
+  steady in a rest, and PID_HERMS's stuck-probe check (Sensor_Stale_Seconds) could take that
+  steady reading for a frozen probe and switch the element off mid-rest. With 20 and 0.01 it
+  didn't, on the simulator, and a probe that really freezes is still caught as fast.
   The rig update page also recommends HLT_Kettle = the HLT and MashIn_Pump_Within 10;
   the rig doesn't have those two set yet, and the owner deferred the decision.
   Rest_DeltaTemp comes with PIDHerms 0.0.9.post13, not on the rig until rig update rev 73:
