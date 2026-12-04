@@ -207,7 +207,7 @@ cbpi4-PIDBoil==0.0.9.post5
 cbpi4-PID_AutoTune==0.1.1.post6
 cbpi4_BrewStart==1.3.0.post16
 cbpi4-PushOver==0.0.10.post5
-cbpi4-BrewScribe==0.1.0.dev66
+cbpi4-BrewScribe==0.1.0.dev67
 END RECOMMENDED VERSIONS
 ```
 
@@ -221,7 +221,7 @@ END RECOMMENDED VERSIONS
 | cbpi4-PID_AutoTune | Relay autotune (not used for the rig's gains) | `main` |
 | cbpi4_BrewStart | Heats water by a set time ("Ready by") | the branch ending `/wall-clock-and-i18n` |
 | cbpi4-PushOver | Phone alerts. Off until a topic is set, which is the owner's to do | `phone-alerts` |
-| cbpi4-BrewScribe | The brew-day log. Private repository | `main`, at its tag `v0.1.0.dev66` |
+| cbpi4-BrewScribe | The brew-day log. Private repository | `main`, at its tag `v0.1.0.dev67` |
 
 Each install line in part 4 names the commit on its branch that rev 73's step 4 installs, so
 what goes on the Pi is exactly what was tried on the simulators.
@@ -657,12 +657,12 @@ stopped:
 
 ```bash
 sudo systemctl stop craftbeerpi
-pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-BrewScribe.git@v0.1.0.dev66
+pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-BrewScribe.git@v0.1.0.dev67
 sudo systemctl start craftbeerpi
 ```
 
 Then do step 11b's checks. BrewScribe's data is in `/home/pi/config/brewscribe`, which the
-backup in part 6 includes. Its database has been at version 5 since 0.1.0.dev60; 0.1.0.dev66
+backup in part 6 includes. Its database has been at version 5 since 0.1.0.dev60; 0.1.0.dev67
 leaves it there. A database from 0.1.0.dev48 or earlier moves to version 5 on the first
 start, and 0.1.0.dev48 can't read version 5: going back means restoring the backup of
 `/home/pi/config/brewscribe` that step 11b takes first.
