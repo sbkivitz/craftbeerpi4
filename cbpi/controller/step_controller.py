@@ -378,10 +378,11 @@ class StepController(PumpStarts):
                 self.cbpi.notification.retire(notification_id)
             await self.save()
 
+        # The title is how BrewScribe finds this reminder (its reminder_readings.py), and Brew Day's RECORD pH box with
+        # it: keep it exactly.
         self._mash_ph_prompt_id = self.cbpi.notify(
             "Check mash pH",
-            "It has been 15 minutes since you confirmed mash-in. Check mash pH. "
-            "Acknowledging this reminder does not record a measurement or change the brew.",
+            "It's 15 minutes since you confirmed mash-in. Pressing OK doesn't save a pH or change the brew.",
             NotificationType.INFO,
             action=[NotificationAction("OK", acknowledge)], keep=True,
         )

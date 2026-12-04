@@ -621,7 +621,9 @@ class TimersController:
         self._changed()
 
     def _ring(self, t: Timer):
-        """Its alarm: a prompt titled with its name, with OK, kept for every screen until answered."""
+        """Its alarm: a prompt titled with its name, with OK, kept for every screen until answered. Its words, "15:00
+        timer done", are how Brew Day ties the alarm to its timer and the phone alert plugin sends it as a timer's,
+        repeating until answered: both know these words and the earlier ones, "The 15:00 timer has run out." too."""
         ident = t.id
 
         async def ok():
@@ -629,7 +631,7 @@ class TimersController:
 
         t.prompt = self.cbpi.notify(
             t.name,
-            f"The {fmt(t.set)} timer has run out.",
+            f"{fmt(t.set)} timer done",
             NotificationType.WARNING,
             action=[NotificationAction(self.OK_LABEL, ok)],
             keep=True,

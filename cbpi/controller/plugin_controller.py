@@ -21,6 +21,21 @@ class PluginController:
         # Every extension registered (CBPiExtension), in the order they were: so CraftBeerPi.brewing_clock can tell
         # each that holds brewing-clock times when a simulator sets the clock back.
         self.extensions = []
+        # The names the extensions were registered under, each once it was made without an error, and whether the
+        # installed plugins have been loaded yet (load_plugins_from_evn): what brewscribe answers from.
+        self.extension_names = set()
+        self.plugins_loaded = False
+
+    #: The name BrewScribe registers its extension under (cbpi4_BrewScribe's setup).
+    BREWSCRIBE = "BrewScribe"
+
+    @property
+    def brewscribe(self):
+        """Whether the BrewScribe plugin loaded: True or False once the installed plugins have been loaded, None before.
+        The screens show BrewScribe's tab, ask it for readings and name it in their words only where it did."""
+        if not getattr(self, "plugins_loaded", False):
+            return None
+        return self.BREWSCRIBE in getattr(self, "extension_names", ())
 
     def load_plugins(self):
 
@@ -72,6 +87,8 @@ class PluginController:
             except Exception as e:
                 logger.error("FAILED to load plugin {} ".format(key))
                 logger.error(e)
+        self.plugins_loaded = True
+        logger.info("BrewScribe %s", "loaded" if self.brewscribe else "not loaded")
 
     def _warn_about_undiscoverable_plugins(self, discovered_plugins):
         """Report cbpi plugins that pip has installed but pkgutil cannot see.
@@ -159,6 +176,7 @@ class PluginController:
         if issubclass(clazz, CBPiExtension):
             self.c = clazz(self.cbpi)
             self.__dict__.setdefault("extensions", []).append(self.c)
+            self.__dict__.setdefault("extension_names", set()).add(name)
 
     def _parse_property_object(self, p):
         result = self._parse_property_fields(p)

@@ -442,7 +442,11 @@ class FiguresController:
     # -- BrewScribe ----------------------------------------------------------------------------------------------
 
     async def _brewscribe(self, port):
-        """("ok" | "none" | "no_answer", [day]): BrewScribe's finished brews, each with its entries."""
+        """("ok" | "none" | "no_answer", [day]): BrewScribe's finished brews, each with its entries. "none" where
+        CraftBeerPi knows the BrewScribe plugin didn't load (PluginController.brewscribe), as every screen says it, without
+        asking; else as BrewScribe's address answers, 404 being "none"."""
+        if getattr(getattr(self.cbpi, "plugin", None), "brewscribe", None) is False:
+            return "none", []
         base = "http://127.0.0.1:%d/brewscribe/api" % port
         timeout = aiohttp.ClientTimeout(total=self.BREWSCRIBE_TIMEOUT_S)
         try:

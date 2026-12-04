@@ -62,6 +62,8 @@ class SystemHttpEndpoints:
                 # None when installed by pip
                 commit=self.controller.commit,
                 spindledata=spindledata,
+                # whether the BrewScribe plugin loaded (PluginController.brewscribe): null while the plugins load
+                brewscribe=self.cbpi.plugin.brewscribe,
                 guiversion=version,
                 codename=__codename__,
                 system=dict(

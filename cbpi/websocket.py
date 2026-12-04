@@ -178,7 +178,10 @@ class CBPiWebSocket:
             pass
 
         try:
-            await ws.send_json(data=dict(topic="connection/success"))
+            # whether BrewScribe loaded, with the word the page is connected (null while the plugins load): every
+            # screen follows it, so a page that connects again has it again
+            await ws.send_json(data=dict(topic="connection/success",
+                                         brewscribe=getattr(getattr(self.cbpi, "plugin", None), "brewscribe", None)))
             await self._send_snapshot(ws)
             async for msg in ws:
                 if msg.type == aiohttp.WSMsgType.TEXT:
