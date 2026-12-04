@@ -176,9 +176,9 @@ In the owner's words where he gave them.
   run.
 - **The defect list**: `DEFECTS.md` in the bench. Every fault found, with an M or D
   number, how it was found, the fix and the test that would catch it again.
-- **Rig updates** rev 66 to 72: RELEASES.md has the history. Rev 71 and rev 72 (rev 71
+- **Rig updates** rev 66 to 73: RELEASES.md has the history. Rev 71 and rev 72 (rev 71
   with the web interface built again, post81, and BrewScribe dev61) went on the rig on
-  26 Nov; rev 70 never did.
+  26 Nov; rev 70 never did. Rev 73 waits for the owner's approval.
 - **Fermenter work** was stopped on 19 Oct 2026. Don't touch it until he reopens it.
 
 ## 4. Who does what
@@ -319,20 +319,24 @@ rig. The only difference is the address.
 
 - Rig update rev 72 is on the rig since 26 Nov (core 4.7.7.post95, web interface post81,
   PIDHerms post12, BrewStart 1.3.0.post11, BoilPower post14, phone alerts 0.0.10.post4,
-  BrewScribe dev61). What has landed since (RELEASES.md, part 5's last row) waits for rev
-  73, when the owner says so. Rev 73 must set `WATER_LEVEL_WARNINGS` to No on the rig, and
-  its first start gives each Recipe Book recipe Heat strike water once, keeping a copy of
-  the book first.
+  BrewScribe dev61). Rev 73 (core post107, web interface post93, PIDHerms post16,
+  BrewStart 1.3.0.post15, BrewScribe dev65) is built and waits for the owner's approval
+  before the rig side gets it. It sets `WATER_LEVEL_WARNINGS` to No on the rig, and its
+  first start gives each Recipe Book recipe Heat strike water once, keeping a copy of the
+  book first.
 - Step 11 of rev 69, the supervised water test, was put off and hasn't been done. Rev 72
-  carries it; the owner put it off again on 26 Nov.
+  carries it; the owner put it off again on 26 Nov. Rev 73 carries it too, with a check of
+  the new tun-outlet probe against a reference thermometer as item 16.
 - The rig logs "This channel is already in use" for its pins; the cause is unknown. The
   read-only checks sent to the rig side on 22 Nov, run on 26 Nov, found the server alone on
   the pins.
 - The probe offsets (mash tun +4.0, boil kettle +1.0 °F) are in question; nothing changes
   until they are checked against a trusted thermometer.
-- The mash tun's probe sits at the HERMS coil's outlet. The owner means to add a second
-  one at the tun's outlet. A drawing of a mash tun with two probes, one that the control
-  reads and one only to look at, waits for his choice; don't build it before.
+- The mash tun's probe sits at the HERMS coil's outlet. The owner is adding a second one
+  at the tun's outlet before his next brew day. CraftBeerPi has the two-probe mash tun
+  since core 4.7.7.post103 and web interface post89: rev 73 has the new probe go in as
+  info-only, be checked against a reference thermometer, and become the control probe
+  (SWAP) only if he decides.
 - `HLT_PUMP_WITH_HEAT` is No on the rig. Rev 71 is installed, so he decides whether it
   goes back to Yes. With rev 71, Yes runs the HLT pump only while BrewStart heats the
   strike water, and anything else heating the HLT asks for it.

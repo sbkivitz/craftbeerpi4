@@ -83,6 +83,11 @@ boil kettle's: at room temperature, without offsets, all three read within 0.2 Â
 other. Nothing was changed. Each probe's 1-Wire ID is in the Pi's `config/sensor.json`; a
 new probe has a new ID, so a replaced probe has to be chosen again on the Hardware page.
 
+The owner is adding a fourth probe, on the mash tun at the tun's outlet, before his next
+brew day. Rig update rev 73 (step 8) has it go in as the mash tun's info-only probe, read by
+nothing in control, then checked as below (its step 11 item 16); it becomes the control
+probe, with SWAP, only if the owner decides. Add it to the table above once it is in.
+
 ### Checking a probe
 
 Do this before a brew day whenever a probe is new or has moved, and for the mash tun's probe
@@ -141,7 +146,8 @@ saved in `cbpi-rig-comms`, `rig/2026-11-22.md`):
   counts as Yes and rests the pump, so keep it No).
   The rig update page also recommends HLT_Kettle = the HLT and MashIn_Pump_Within 10;
   the rig doesn't have those two set yet, and the owner deferred the decision.
-  Rest_DeltaTemp comes with PIDHerms 0.0.9.post13, not on the rig yet: leave it blank, which
+  Rest_DeltaTemp comes with PIDHerms 0.0.9.post13, not on the rig until rig update rev 73:
+  leave it blank, which
   is 2 Â°F. With grain in, it is the most the HLT is held over the mash once the mash has
   reached a rest, so the HLT's heat can't carry the mash over it. DeltaTemp stays 5.4: it
   still sets how far over the HLT may run on a ramp. PID_HERMS reads only the mash tun's own
@@ -169,31 +175,32 @@ From the Settings page. Checked on the rig on 22 Nov unless marked.
 | Whirlpool temperature (`steps_whirlpool_temp`) | 170 | The owner's choice for every recipe. Not read back from the rig |
 | Sparge step type (`steps_sparge`) | SpargeStep | Recommended by the rig update page, step 9. Not read back from the rig |
 | Add a mash out if the recipe has none (`AddMashOutStep`) | Yes | Recommended by the rig update page, step 9. Not read back from the rig |
-| Heat strike water first on a HERMS (`AddStrikeWaterStep`) | Yes | Comes with cbpi4 4.7.7.post101, Yes by default: every import and every LOAD of a recipe without one puts a BrewStart named Heat strike water first, with no time: with BrewStart 1.3.0.post18 or later it heats as soon as its step starts, and a time set on Brew Day has the water ready later. At the first start with it, the Recipe Book's recipes get the step once; the book as it was is kept in `recipes-before-heat-strike-water-<date>` beside it, and `recipe_book_strike_water.json` says what changed. Not on the rig yet |
+| Heat strike water first on a HERMS (`AddStrikeWaterStep`) | Yes | Comes with cbpi4 4.7.7.post101, Yes by default: every import and every LOAD of a recipe without one puts a BrewStart named Heat strike water first, with no time: with BrewStart 1.3.0.post18 or later it heats as soon as its step starts, and a time set on Brew Day has the water ready later. At the first start with it, the Recipe Book's recipes get the step once; the book as it was is kept in `recipes-before-heat-strike-water-<date>` beside it, and `recipe_book_strike_water.json` says what changed. Not on the rig until rig update rev 73 |
 | Show liquid levels on Brew Day (`BREWDAY_LEVELS`) | Yes | The setting comes with rig update rev 71 (cbpi4 4.7.7.post93), Yes by default: the brew-day drawing shows the liquid in each vessel. On the rig since 26 Nov |
-| Warn about liquid levels (`WATER_LEVEL_WARNINGS`) | No | Comes with cbpi4 4.7.7.post96, Yes by default. No is the owner's choice for the rig: he watches the vessels himself, and CraftBeerPi can't see how much water is really in them. With No, nothing is said about HLT water that is under the HLT's least water or less than the mash water, or about a recipe that needs more than a vessel holds, and the drawing has no MIN mark; nothing is refused either way. Not on the rig yet: the update that brings it must set it to No |
+| Warn about liquid levels (`WATER_LEVEL_WARNINGS`) | No | Comes with cbpi4 4.7.7.post96, Yes by default. No is the owner's choice for the rig: he watches the vessels himself, and CraftBeerPi can't see how much water is really in them. With No, nothing is said about HLT water that is under the HLT's least water or less than the mash water, or about a recipe that needs more than a vessel holds, and the drawing has no MIN mark; nothing is refused either way. Not on the rig yet: rig update rev 73 brings it, and its step 9 sets it to No |
 
 `SIM_TIME_SCALE` must not exist on the rig. Only the simulator plugin adds it, and it
 speeds up every timer. Never copy a settings folder from the workstation to the Pi.
 
-## 2. What the rig is to run: rig update rev 72
+## 2. What the rig is to run: rig update rev 73
 
-These are the versions rig update rev 72 recommends, published on 26 Nov 2026: rev 71's,
-with the web interface built again as 0.5.1a3.post81. The rig installed rev 71 on 26 Nov
-2026, and rev 72's web interface and BrewScribe 0.1.0.dev61 later that night, and reported
-all of the versions below installed.
+These are the versions rig update rev 73 recommends, built on 4 Dec 2026. It goes to the
+rig side only once the owner approves it; until it is installed the rig runs rev 72's
+versions, installed on 26 Nov 2026: cbpi4 4.7.7.post95, the web interface 0.5.1a3.post81,
+cbpi4-PIDHerms 0.0.9.post12, cbpi4_BrewStart 1.3.0.post11 and cbpi4-BrewScribe 0.1.0.dev61,
+the others as below.
 
 ```text
-RECOMMENDED VERSIONS rig-update.html rev 72
-cbpi4==4.7.7.post95
-cbpi4gui==0.5.1a3.post81
-cbpi4-PIDHerms==0.0.9.post12
+RECOMMENDED VERSIONS rig-update.html rev 73
+cbpi4==4.7.7.post107
+cbpi4gui==0.5.1a3.post93
+cbpi4-PIDHerms==0.0.9.post16
 cbpi4-boilpower==0.0.3.post14
 cbpi4-PIDBoil==0.0.9.post5
 cbpi4-PID_AutoTune==0.1.1.post6
-cbpi4_BrewStart==1.3.0.post11
+cbpi4_BrewStart==1.3.0.post15
 cbpi4-PushOver==0.0.10.post4
-cbpi4-BrewScribe==0.1.0.dev61
+cbpi4-BrewScribe==0.1.0.dev65
 END RECOMMENDED VERSIONS
 ```
 
@@ -207,9 +214,9 @@ END RECOMMENDED VERSIONS
 | cbpi4-PID_AutoTune | Relay autotune (not used for the rig's gains) | `main` |
 | cbpi4_BrewStart | Heats water by a set time ("Ready by") | the branch ending `/wall-clock-and-i18n` |
 | cbpi4-PushOver | Phone alerts. Off until a topic is set, which is the owner's to do | `phone-alerts` |
-| cbpi4-BrewScribe | The brew-day log. Private repository | `main`, at its tag `v0.1.0.dev61` |
+| cbpi4-BrewScribe | The brew-day log. Private repository | `main`, at its tag `v0.1.0.dev65` |
 
-Each install line in part 4 names the commit on its branch that rev 72's step 4 installs, so
+Each install line in part 4 names the commit on its branch that rev 73's step 4 installs, so
 what goes on the Pi is exactly what was tried on the simulators.
 
 Never on the rig:
@@ -303,22 +310,22 @@ Pi**, where a ready-built package might make them unnecessary. They do no harm.
 1. Install the server:
 
    ```bash
-   pipx install git+https://github.com/sbkivitz/craftbeerpi4.git@f08086d4764da821a81dfa11ec149623d2fd98b4
+   pipx install git+https://github.com/sbkivitz/craftbeerpi4.git@9e2d214fdc149fe321c19fd9fbcc39ba482719d3
    ```
 
 2. Install each plugin into the same environment:
 
    ```bash
-   pipx inject cbpi4 --force git+https://github.com/sbkivitz/craftbeerpi4-ui.git@5ec832c1502ee17901957779f70c1c166cf41f14
-   pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PIDHerms.git@76ef759d5fbcca040f1deb898f8fba9981fd316d
+   pipx inject cbpi4 --force git+https://github.com/sbkivitz/craftbeerpi4-ui.git@36bee3a15351cb6b9417529da00e493eeaa138ec
+   pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PIDHerms.git@5f1d5f36dbe600e5a289cd212203ca42e850ee03
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-boilpower.git@a8743906f9971da1e2e7d44a7938d3bda1fffc46
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PIDBoil.git@b15f07ffea65d9932f7e59da9644e9e5b9f3d5da
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PID_AutoTune.git@75dae0bcecb9e9a9264adf765718bf3cac232f61
-   pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4_BrewStart.git@b45849bd94c7c32da7f4268a84ce062caeae8168
+   pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4_BrewStart.git@6d5790644ad4a8531d90cac8ff1c7c9e8d0064d1
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PushOver.git@f0ac7dc996e0532d2c847303cbd85ca6184a5ee6
    ```
 
-   Each line names the commit that rig update rev 72's step 4 installs, on the branch in
+   Each line names the commit that rig update rev 73's step 4 installs, on the branch in
    part 2. A newer rig update page's step 4 replaces them.
 
 3. Check what went in:
@@ -337,12 +344,12 @@ Pi**, where a ready-built package might make them unnecessary. They do no harm.
    echo "$CBPI_PY"
    ```
 
-   Then paste the block from step 5 of the rig update page. On a version 4.7.7.post95
-   install it prints thirty-eight lines ending `True`, then `loaded from`.
+   Then paste the block from step 5 of the rig update page. On a version 4.7.7.post107
+   install it prints forty-eight lines ending `True`, then `loaded from`.
 
 **Tested on Linux** on 23 Nov 2026 with rev 69's branches: the install and all six
 injects worked, `pipx list` showed exactly rev 69's versions, and step 5's check printed
-seventeen `True`s. **Not tested** the same way with rev 72's commits.
+seventeen `True`s. **Not tested** the same way with rev 73's commits.
 
 Never use plain `pip3` or `python3` for any of this. They are the system's Python, not the
 one CraftBeerPi runs in, and they would install into or check the wrong place
@@ -643,17 +650,18 @@ stopped:
 
 ```bash
 sudo systemctl stop craftbeerpi
-pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-BrewScribe.git@v0.1.0.dev61
+pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-BrewScribe.git@v0.1.0.dev65
 sudo systemctl start craftbeerpi
 ```
 
 Then do step 11b's checks. BrewScribe's data is in `/home/pi/config/brewscribe`, which the
-backup in part 6 includes. BrewScribe 0.1.0.dev61 moves a database from 0.1.0.dev48 to
-version 5 on its first start, and 0.1.0.dev48 can't read version 5: going back means
-restoring the backup of `/home/pi/config/brewscribe` that step 11b takes first.
+backup in part 6 includes. Its database has been at version 5 since 0.1.0.dev60; 0.1.0.dev65
+leaves it there. A database from 0.1.0.dev48 or earlier moves to version 5 on the first
+start, and 0.1.0.dev48 can't read version 5: going back means restoring the backup of
+`/home/pi/config/brewscribe` that step 11b takes first.
 
-**Not tested** here, as it needs the Pi's key. The line is rig update rev 72's step 11b's,
-which the rig installed on 26 Nov.
+**Not tested** here, as it needs the Pi's key. The line is rig update rev 73's step 11b's;
+the rig installed rev 72's, 0.1.0.dev61, on 26 Nov.
 
 ## 9. Check the result
 
