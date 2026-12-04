@@ -141,9 +141,9 @@ In the owner's words where he gave them.
   overshoot target sacchrification/rest steps" (2 Dec). A HERMS can heat the mash but
   never cool it, so two things keep it off a rest's far side:
   - **The lower strike** (3 Dec, in place of a jug of cold water poured into the HLT).
-    CraftBeerPi heats the strike water a little under the strike: 0.6 × (strike − rest) ×
-    (HLT water − mash water) / HLT water, 3.6 °F for Goldilocks with 17.7 gal in the HLT
-    (160.1 °F for its 163.7 °F strike), and MashIn's pre-heat comes down by the same. The
+    CraftBeerPi heats the strike water a little under the strike: 0.65 × (strike − rest) ×
+    (HLT water − mash water) / HLT water, 3.9 °F for Goldilocks with 17.7 gal in the HLT
+    (159.8 °F for its 163.7 °F strike), and MashIn's pre-heat comes down by the same. The
     mash lands a few degrees low, and the water the strike left in the HLT brings it up to
     the rest rather than past it, about 7 minutes later than with the jug. GET
     /step2/strike's `cut`; BrewStart heats to Ready_Temp less it. The GRAIN line, ADJUST

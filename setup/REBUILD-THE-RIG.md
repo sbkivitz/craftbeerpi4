@@ -113,7 +113,10 @@ before AUTO reads it at the tun's outlet. It takes about half an hour.
    wasn't steady or the probe isn't seated in its fitting: fix that and start again.
 8. **Write it down**: the new offset in the table above and the date, and tell the AI
    helpers what the check found. The mash probe's error is what decides how close PID_HERMS
-   may hold a rest (its `REST_HOLD_WITHIN`, 0.45 °F until the probe has been checked).
+   may hold a rest: from PIDHerms 0.0.9.post17 it holds the mash 0.25 °F under a rest by the
+   probe (its `REST_HOLD_WITHIN`, 0.45 °F before), which is close enough only for a probe
+   checked this way. With AUTO on a probe in the mash, an unchecked one reading low can put
+   the mash itself more than 0.5 °F over.
 
 ### Kettles
 

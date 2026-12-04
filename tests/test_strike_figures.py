@@ -171,14 +171,14 @@ def test_by_hand_the_hlt_target_seen_before_the_malt_went_in_stands_for_it(tmp_p
 
 
 def test_with_a_cut_the_forecast_kept_is_for_the_water_as_it_was_heated(tmp_path, monkeypatch):
-    # A 160 F strike, 8 gal of mash water from 15 gal in the HLT: cut 0.6 x 8 x 7 / 15 = 2.24, up to 2.3, so the
-    # strike water was heated to 157.7 F, and that is the forecast Figures keeps.
+    # A 160 F strike, 8 gal of mash water from 15 gal in the HLT: cut 0.65 x 8 x 7 / 15 = 2.43, up to 2.5, so the
+    # strike water was heated to 157.5 F, and that is the forecast Figures keeps.
     profile = brew_day(strike_temp=160.0)
-    strike = on_the_day(helper(tmp_path, monkeypatch, profile), profile, answer(strike="157.7"))
+    strike = on_the_day(helper(tmp_path, monkeypatch, profile), profile, answer(strike="157.5"))
     strike.cbpi.step.basic_data["mash_numbers"] = {"infuse_l": 8.0 * 3.785411784}
     strike.day["vol"] = {"value": 15.0, "unit": "gal"}
     strike.update()
-    assert [r["strike"] for r in kept(tmp_path)] == [157.7]
+    assert [r["strike"] for r in kept(tmp_path)] == [157.5]
 
 
 # ------------------------------------------------------------------ S3: the numbers measured

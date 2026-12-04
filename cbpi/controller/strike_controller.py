@@ -382,9 +382,12 @@ class StrikeController:
     #: The HLT's leftover is still at the strike once the mash water has moved, a HERMS can't cool, and the coil
     #: passes that heat to the mash once the wort pump runs, so heated to the strike itself the mash goes over the
     #: rest. All of the cut (1) lands the mash several degrees low and costs a quarter of an hour; the losses take the
-    #: rest of it. 0.6 is the least that kept the mash within 0.5 F of every rest in the bench's Monte Carlo
-    #: (mash_monte_carlo.py: Goldilocks, Test Recipe v5, a thin mash and a full 20 gal HLT, the HLT losing 9 or 20 W/K).
-    CUT_SHARE = 0.6
+    #: rest of it. 0.65 lands the mash a little lower than 0.6 did, where a step mash's first rest in a warm garage
+    #: still went over: on the bench's Monte Carlo (mash_monte_carlo.py: Goldilocks and Test Recipe v5, garages 40 to
+    #: 80 F, the rig's settings, the HLT losing 9 W/K) the worst over a rest went from 0.74 to 0.56 F with the probe
+    #: at the HERMS outlet, and from 0.61-0.79 to 0.47-0.53 F with a checked probe in the mash, PID_HERMS holding the
+    #: mash 0.45 or 0.25 F under a rest alike.
+    CUT_SHARE = 0.65
     #: The least cut kept, in the brewery's unit: anything smaller is none.
     CUT_LEAST = 0.05
     #: Why no landing was kept as the malt went in, as the log says it.
