@@ -20,7 +20,8 @@ brewery's mash tun, such as an extract brew, gets none.
 
 The step is a BrewStart named NAME, filled in as the recipe pages and Brew Day's ADD BREWSTART fill a new one
 (strike_step): the HLT, its element's watts and the Campden choice of the newest BrewStart CraftBeerPi has, else the
-brewery's HLT, no watts and no Campden reminder; the water at BeerSmith's strike, else the mash tun's first rest; the
+brewery's HLT and no Campden reminder; on the HLT with no watts from a BrewStart, the HLT element's power the strike
+water box holds (hlt_watts), else none; the water at BeerSmith's strike, else the mash tun's first rest; the
 recipe's water through the HLT, strike and sparge, and the least the HLT keeps over its element and coil, else the
 water of the newest brew that recorded it, else none. Its time is left blank for Brew Day, so it heats nothing until
 the brewer sets it or presses HEAT NOW, and then holds the water until his NEXT, as any BrewStart does.
@@ -293,6 +294,24 @@ def _first_rest(cbpi, steps, mt_id):
     return None
 
 
+def hlt_watts(cbpi):
+    """The HLT element's power in watts as this brewery holds it, or None. It comes from the strike water box's plant
+    file, config/strike_plant.json, its hlt.watts: the element the strike water forecast heats the HLT by, which
+    StrikeController writes there from the strike model's HLT the first time it looks at the numbers. Nothing else in
+    CraftBeerPi keeps an element's power: no kettle, actor or setting has one. None when the file is missing or can't
+    be read, or its figure isn't above 0. The file is only read here, never written."""
+    try:
+        from cbpi.figures import plant
+
+        data = plant.read(cbpi.config_folder.get_file_path(plant.PLANT_FILE))
+        hlt = data.get("hlt") if isinstance(data.get("hlt"), dict) else {}
+        watts = _figure(hlt.get("watts"))
+    except Exception as e:  # noqa: BLE001
+        logger.debug("No HLT element power for %s: %s", NAME, e)
+        return None
+    return watts if watts is not None and watts > 0 else None
+
+
 def noon_mode():
     """A new BrewStart's day on Brew Steps, by CraftBeerPi's clock: Tomorrow from noon (the night before), Today
     before."""
@@ -309,8 +328,9 @@ def strike_step(cbpi, numbers, steps, roles, mode=BOOK_MODE, source=None):
     ADD BREWSTART fill a new BrewStart:
     - Timing Ready by, its day `mode`, no time and no date: the time is the brewer's, on Brew Day;
     - Heat_Kettle, Heater_Watts and Campden_Reminder: the newest BrewStart's, which belong to the brewery - its kettle
-      when it is one of this brewery's other than the mash tun, its watts only with its kettle - else the HLT, no
-      watts and No;
+      when it is one of this brewery's other than the mash tun, its watts only with its kettle - else the HLT and No;
+      on the HLT, watts no BrewStart gives (none, blank or not above 0) are the HLT element's power from the strike
+      water box's plant file (hlt_watts), when it holds one;
     - Ready_Temp: BeerSmith's strike (mash_numbers' infuse_temp_c, cbpi.api.strike.beersmith_strike), else the first
       MashIn's temperature, else the mash tun's first rest's, else blank;
     - Volume and Volume_Unit: the recipe's water through the HLT (hlt_water) and the least the HLT keeps over its
@@ -325,6 +345,9 @@ def strike_step(cbpi, numbers, steps, roles, mode=BOOK_MODE, source=None):
     own = q.get("Heat_Kettle")
     kettle = kettles[own] if own in kettles and own != mt.id else hlt
     watts = _figure(q.get("Heater_Watts")) if kettle.id == own else None
+    if (watts is None or watts <= 0) and kettle.id == hlt.id:
+        # Without them BrewStart can't plan Ready by: the HLT element's power in config/strike_plant.json.
+        watts = hlt_watts(cbpi) or watts
 
     from cbpi.api.strike import beersmith_strike
 

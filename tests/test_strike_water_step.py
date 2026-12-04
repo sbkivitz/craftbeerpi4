@@ -7,7 +7,8 @@ tun is heated through the HLT, so the strike water has to be heated in the HLT a
 not No:
 - every import puts "Heat strike water", a BrewStart, first, filled in as the recipe pages fill a new one: the newest
   BrewStart's HLT, watts and Campden choice, BeerSmith's strike, the recipe's HLT water and the least the HLT keeps,
-  no time;
+  no time; with no BrewStart's watts for the HLT, the HLT element's power in the strike water box's plant file
+  (config/strike_plant.json), else none;
 - LOAD puts one first in the brew steps of a recipe without one, and never a second: a BrewStart, or a MashIn on the
   HLT, is one; the book's copy is left as it is;
 - once, the Recipe Book's recipes without one get one, after a dated copy of the book is kept beside it, recorded so
@@ -184,6 +185,68 @@ def test_the_brew_steps_brewstart_is_newer_than_the_books_and_one_on_the_mash_tu
                                 props=Props({"Heat_Kettle": "mt", "Heater_Watts": 5500, "Campden_Reminder": "No"}))]
     step = sws.strike_step(b.cbpi, None, mash(), sws.herms(b.cbpi))
     assert (step["props"]["Heat_Kettle"], step["props"]["Heater_Watts"]) == ("hlt", "")
+
+
+def plant(root, watts=5346.0):
+    """The strike water box's plant file, as StrikeController writes it from the strike model's HLT."""
+    (root / "strike_plant.json").write_text(json.dumps({"probe": "coil", "hlt": {"c": 1.0, "watts": watts}}))
+
+
+@pytest.mark.parametrize("before", ["no BrewStart", "the HLT's, blank", "the HLT's, 0", "on the mash tun"])
+def test_with_no_brewstarts_watts_for_the_hlt_its_element_from_the_strike_water_box(tmp_path, before):
+    b = Brewery(tmp_path)
+    plant(tmp_path)
+    if before != "no BrewStart":
+        b.book("older", [{"name": "BrewStart", "type": "BrewStart", "status": "I", "props": {
+            "Heat_Kettle": "mt" if before == "on the mash tun" else "hlt",
+            "Heater_Watts": "0" if before.endswith("0") else "", "Campden_Reminder": "Yes"}}] + mash())
+    step = sws.strike_step(b.cbpi, None, mash(), sws.herms(b.cbpi))
+    assert (step["props"]["Heat_Kettle"], step["props"]["Heater_Watts"]) == ("hlt", 5346.0)
+
+
+@pytest.mark.parametrize("file", ["missing", "unreadable", "no hlt", "watts 0", "watts not a number"])
+def test_without_the_strike_water_boxs_figure_the_watts_stay_blank(tmp_path, file):
+    b = Brewery(tmp_path)
+    if file == "unreadable":
+        (tmp_path / "strike_plant.json").write_text("{not json")
+    elif file == "no hlt":
+        (tmp_path / "strike_plant.json").write_text(json.dumps({"probe": "coil"}))
+    elif file != "missing":
+        plant(tmp_path, 0 if file == "watts 0" else "lots")
+    step = sws.strike_step(b.cbpi, None, mash(), sws.herms(b.cbpi))
+    assert step["props"]["Heater_Watts"] == ""
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["recipes"] + (["strike_plant.json"] if file != "missing"
+                                                                         else [])
+
+
+def test_a_brewstarts_own_watts_and_another_kettles_brewstart_are_not_replaced(tmp_path):
+    b = Brewery(tmp_path)
+    plant(tmp_path)
+    b.book("hlt-own", [dict(BREWSTART)] + mash(), mtime=1000)
+    assert sws.strike_step(b.cbpi, None, mash(), sws.herms(b.cbpi))["props"]["Heater_Watts"] == 6500.0
+    b.book("on-the-boil-kettle", [{"name": "BrewStart", "type": "BrewStart", "status": "I",
+                                   "props": {"Heat_Kettle": "bk", "Heater_Watts": ""}}] + mash(), mtime=2000)
+    step = sws.strike_step(b.cbpi, None, mash(), sws.herms(b.cbpi))
+    assert (step["props"]["Heat_Kettle"], step["props"]["Heater_Watts"]) == ("bk", "")
+
+
+@pytest.mark.parametrize("way", ["import", "LOAD", "the Recipe Book once"])
+def test_every_way_the_step_is_added_takes_the_hlts_element_from_the_strike_water_box(tmp_path, way):
+    b = Brewery(tmp_path)
+    plant(tmp_path)
+    if way == "import":
+        steps, step = sws.for_import(b.cbpi, mash(), GOLDILOCKS, "Goldilocks")
+        props = steps[0]["props"]
+    elif way == "LOAD":
+        b.book("plain", mash(), basic={"name": "Plain", "mash_numbers": dict(GOLDILOCKS)})
+        asyncio.run(RecipeController(b.cbpi).brew("plain"))
+        props = b.cbpi.step.load_recipe.call_args[0][0]["steps"][0]["props"]
+    else:
+        b.book("plain", mash(), basic={"name": "Plain", "mash_numbers": dict(GOLDILOCKS)})
+        record = sws.fix_book(b.cbpi)
+        props = b.read("plain")["steps"][0]["props"]
+        assert record["added"][0]["props"]["Heater_Watts"] == 5346.0
+    assert (props["Heat_Kettle"], props["Heater_Watts"], props["Ready_Temp"]) == ("hlt", 5346.0, 163.7)
 
 
 # ------------------------------------------------------------------------------------------------------- import

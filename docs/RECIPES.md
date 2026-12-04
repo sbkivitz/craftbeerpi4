@@ -152,7 +152,11 @@ The step heats the HLT to the recipe's strike temperature (the first infusion's,
 BeerSmith writes it; else the MashIn's), with the
 recipe's water for the HLT, strike and sparge, plus the least the HLT keeps over its
 element and coil. The HLT, its element's watts and the Campden reminder come from the
-newest BrewStart CraftBeerPi has. Its time is left blank: it heats nothing until you set
+newest BrewStart CraftBeerPi has. When no BrewStart gives the HLT's element, its watts are
+the HLT element's power the strike water box keeps in `strike_plant.json` in the config
+folder (`hlt.watts`); without that file they stay blank, and the step can't work out when
+to start heating until you give the Element on Brew Steps or in the Recipe Book. Its time
+is left blank: it heats nothing until you set
 the time on Brew Day or press HEAT NOW, and holds the water until you press NEXT.
 On any other brewery, or with `AddStrikeWaterStep` `No`, recipes come in as they are.
 
