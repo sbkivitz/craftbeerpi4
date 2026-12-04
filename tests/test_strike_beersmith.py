@@ -735,9 +735,9 @@ def test_the_grain_check_says_where_the_water_as_heated_lands_the_mash(tmp_path,
     check = goldilocks_on_brew_day(tmp_path, monkeypatch, 60.0).get_state()["grain_check"]
     g = bs.grain_sum(GOLDILOCKS, "F", 152.0)
     assert check["landing"] == 150.8 and check["heated_landing"] == 147.7
-    assert check["heated_landing"] == pytest.approx(152.0 + g.miss(160.1, 60.0), abs=0.1)
+    assert check["heated_landing"] == pytest.approx(152.0 + g.miss(160.1, 60.0), abs=0.01)
     # In a 40 F garage it lands lower still; with no cut, or no grain reading, there is none.
-    assert goldilocks_on_brew_day(tmp_path, monkeypatch, 40.0).get_state()["grain_check"]["heated_landing"] == 145.8
+    assert goldilocks_on_brew_day(tmp_path, monkeypatch, 40.0).get_state()["grain_check"]["heated_landing"] == 145.77
     assert goldilocks_on_brew_day(tmp_path, monkeypatch, 60.0, hlt=8.0).get_state()["grain_check"]["heated_landing"] is None
     assert goldilocks_on_brew_day(tmp_path, monkeypatch, None).get_state()["grain_check"]["heated_landing"] is None
 

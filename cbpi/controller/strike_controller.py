@@ -1538,7 +1538,7 @@ class StrikeController:
         note and before the water moves, "adjusted_for": the grain ADJUST
         was pressed for while its strike is in use (the strike's from "adjusted"), else None, "heated_landing": where
         the mash lands for the strike water as heated (the cut's heat_to) with this grain, before the HLT's leftover
-        heat brings it up to the rest, None without a cut}. Where it lacks
+        heat brings it up to the rest, to 0.01 as a screen rounds it again to the whole degree, None without a cut}. Where it lacks
         anything, the figures it would work out are None and note false. It never blocks anything: START, NEXT and
         every command take no notice of it."""
         if not look.ids:
@@ -1577,7 +1577,7 @@ class StrikeController:
         # lower: where it lands before the HLT's leftover heat brings it up.
         heat_to = None if look.cut is None else _number(look.cut.get("heat_to"))
         if heat_to is not None:
-            shown["heated_landing"] = round(rest + miss - g.lands_per * (value - heat_to) / g.per, 1)
+            shown["heated_landing"] = round(rest + miss - g.lands_per * (value - heat_to) / g.per, 2)
         return shown
 
     def _check_shown(self, look):
