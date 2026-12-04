@@ -199,13 +199,13 @@ the others as below.
 
 ```text
 RECOMMENDED VERSIONS rig-update.html rev 73
-cbpi4==4.7.7.post107
-cbpi4gui==0.5.1a3.post93
+cbpi4==4.7.7.post108
+cbpi4gui==0.5.1a3.post94
 cbpi4-PIDHerms==0.0.9.post16
 cbpi4-boilpower==0.0.3.post14
 cbpi4-PIDBoil==0.0.9.post5
 cbpi4-PID_AutoTune==0.1.1.post6
-cbpi4_BrewStart==1.3.0.post15
+cbpi4_BrewStart==1.3.0.post16
 cbpi4-PushOver==0.0.10.post5
 cbpi4-BrewScribe==0.1.0.dev66
 END RECOMMENDED VERSIONS
@@ -317,18 +317,18 @@ Pi**, where a ready-built package might make them unnecessary. They do no harm.
 1. Install the server:
 
    ```bash
-   pipx install git+https://github.com/sbkivitz/craftbeerpi4.git@9e2d214fdc149fe321c19fd9fbcc39ba482719d3
+   pipx install git+https://github.com/sbkivitz/craftbeerpi4.git@90098f26c9ba3ac8060e1c3968cfa0aefde5eaf5
    ```
 
 2. Install each plugin into the same environment:
 
    ```bash
-   pipx inject cbpi4 --force git+https://github.com/sbkivitz/craftbeerpi4-ui.git@36bee3a15351cb6b9417529da00e493eeaa138ec
+   pipx inject cbpi4 --force git+https://github.com/sbkivitz/craftbeerpi4-ui.git@8c43c6fcdf9217936ce7e1a8de0c46ba6b62a308
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PIDHerms.git@5f1d5f36dbe600e5a289cd212203ca42e850ee03
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-boilpower.git@a8743906f9971da1e2e7d44a7938d3bda1fffc46
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PIDBoil.git@b15f07ffea65d9932f7e59da9644e9e5b9f3d5da
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PID_AutoTune.git@75dae0bcecb9e9a9264adf765718bf3cac232f61
-   pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4_BrewStart.git@6d5790644ad4a8531d90cac8ff1c7c9e8d0064d1
+   pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4_BrewStart.git@9c714a5b3f0f019edcadd7a13783e1fd815b64b0
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PushOver.git@bba4035ad9558bd17420f8dfa21ebdb0e6b283da
    ```
 
@@ -351,8 +351,8 @@ Pi**, where a ready-built package might make them unnecessary. They do no harm.
    echo "$CBPI_PY"
    ```
 
-   Then paste the block from step 5 of the rig update page. On a version 4.7.7.post107
-   install it prints forty-eight lines ending `True`, then `loaded from`.
+   Then paste the block from step 5 of the rig update page. On a version 4.7.7.post108
+   install it prints fifty lines ending `True`, then `loaded from`.
 
 **Tested on Linux** on 23 Nov 2026 with rev 69's branches: the install and all six
 injects worked, `pipx list` showed exactly rev 69's versions, and step 5's check printed
