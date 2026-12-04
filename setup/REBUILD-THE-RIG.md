@@ -83,6 +83,38 @@ boil kettle's: at room temperature, without offsets, all three read within 0.2 �
 other. Nothing was changed. Each probe's 1-Wire ID is in the Pi's `config/sensor.json`; a
 new probe has a new ID, so a replaced probe has to be chosen again on the Hardware page.
 
+### Checking a probe
+
+Do this before a brew day whenever a probe is new or has moved, and for the mash tun's probe
+before AUTO reads it at the tun's outlet. It takes about half an hour.
+
+1. **Check the reference thermometer first**: a jug of crushed ice topped up with cold
+   water, stirred for two minutes. It should read 32.0 °F, within 0.2 °F. If it doesn't,
+   note its error and allow for it below, or use another thermometer.
+2. **Heat water to about 150 °F** in the vessel, with the probe in its own fitting as it
+   will be used: for the mash tun, the tun about half full and the wort pump circulating it.
+   Switch the element off once it is there. Keep the water moving: the pump running, or a
+   paddle.
+3. **Put the reference thermometer's tip in the moving water** as close to the probe as it
+   will go, at the same depth, away from the element, the coil and the walls.
+4. **Wait** until both have been steady for 3 minutes. A probe in a thermowell is slow; the
+   mash tun's reads a change about 44 seconds late.
+5. **Take five pairs of readings, a minute apart**: the reference, and the probe on the
+   Hardware page (Sensors). Work out the reference less the probe for each pair, and the
+   average. A DS18B20 reads in steps of 0.11 °F, so single pairs can differ by a step.
+6. **Set the offset**: on the Hardware page, the probe's `offset` becomes its present
+   offset plus that average, to 0.1 °F. The offset is added to the probe's own reading, in
+   °F on this rig. For example, a probe with offset 0 that reads 151.3 °F against a
+   reference's 150.8 °F gets −0.5. For a probe moved to a new place, set its offset to 0
+   before step 5, so the check finds its own error: the mash tun's +4.0 °F isn't a
+   calibration (above).
+7. **Check it took**: two more readings a minute apart, each within 0.2 °F of the
+   reference. If the five differences in step 5 spread over more than 0.5 °F, the water
+   wasn't steady or the probe isn't seated in its fitting: fix that and start again.
+8. **Write it down**: the new offset in the table above and the date, and tell the AI
+   helpers what the check found. The mash probe's error is what decides how close PID_HERMS
+   may hold a rest (its `REST_HOLD_WITHIN`, 0.45 °F until the probe has been checked).
+
 ### Kettles
 
 | Kettle | Logic (AUTO) | Probe | Element | Pump (agitator) |
