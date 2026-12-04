@@ -1536,7 +1536,9 @@ class StrikeController:
         rest (+ over, - under), "note": whether that is more than `within` off the way it misses, "within": {"under":
         CHECK_WITHIN, "over": GRAIN_OVER_WITHIN}, "adjust": the strike for this grain (ADJUST STRIKE TO), only with the
         note and before the water moves, "adjusted_for": the grain ADJUST
-        was pressed for while its strike is in use (the strike's from "adjusted"), else None}. Where it lacks
+        was pressed for while its strike is in use (the strike's from "adjusted"), else None, "heated_landing": where
+        the mash lands for the strike water as heated (the cut's heat_to) with this grain, before the HLT's leftover
+        heat brings it up to the rest, None without a cut}. Where it lacks
         anything, the figures it would work out are None and note false. It never blocks anything: START, NEXT and
         every command take no notice of it."""
         if not look.ids:
@@ -1553,7 +1555,8 @@ class StrikeController:
             adjusted_for = round(self._to_unit(_number(checked["grain"]), checked.get("unit"), look.unit, "temp"), 1)
         within = dict(under=self.CHECK_WITHIN[look.unit], over=self.GRAIN_OVER_WITHIN[look.unit])
         shown = dict(by="grain", misses=misses, grain=grain, recipe_grain=rg, allows=None, way=None, against=None,
-                     landing=None, miss=None, note=False, within=within, adjust=None, adjusted_for=adjusted_for)
+                     landing=None, miss=None, note=False, within=within, adjust=None, adjusted_for=adjusted_for,
+                     heated_landing=None)
         found = self._grain_allows(look)
         if misses or found is None:
             return shown
@@ -1570,6 +1573,11 @@ class StrikeController:
         adjust = to if note and look.phase != "moved" and to is not None and abs(to - value) >= 0.05 else None
         shown.update(allows=round(allows, 1), way=way, against=against, landing=round(rest + miss, 1),
                      miss=round(miss, 1), note=note, adjust=adjust)
+        # Heated d under the strike, the water allows for grain d / per warmer, so the mash lands lands_per x d / per
+        # lower: where it lands before the HLT's leftover heat brings it up.
+        heat_to = None if look.cut is None else _number(look.cut.get("heat_to"))
+        if heat_to is not None:
+            shown["heated_landing"] = round(rest + miss - g.lands_per * (value - heat_to) / g.per, 1)
         return shown
 
     def _check_shown(self, look):

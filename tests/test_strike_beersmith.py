@@ -589,7 +589,8 @@ def test_the_grain_check_says_so_only_over_two_degrees(tmp_path, monkeypatch, ga
     check = goldilocks(tmp_path, monkeypatch, garage).get_state()["grain_check"]
     # 2 F under, but only 0.5 F over: the HERMS heats and never cools, so a mash over its rest stays there. 78 F grain
     # lands the mash 0.6 F over, far less than 60 F grain lands it under, and only it is said.
-    assert check == dict(by="grain", misses=[], grain=garage, recipe_grain=72.0, allows=72.0, way=way,
+    assert {k: v for k, v in check.items() if k != "heated_landing"} == dict(
+                         by="grain", misses=[], grain=garage, recipe_grain=72.0, allows=72.0, way=way,
                          against="recipe", landing=landing, miss=round(landing - 152.0, 1), note=note,
                          within={"under": 2.0, "over": 0.5}, adjust=use, adjusted_for=None)
 
@@ -726,6 +727,19 @@ def test_the_cut_needs_no_reading_of_the_grain(tmp_path, monkeypatch):
     for garage in (None, 150.0):
         helper = goldilocks_on_brew_day(tmp_path, monkeypatch, garage)
         assert helper.cut()["value"] == 3.6 and helper.get_state()["cut"]["heat_to"] == 160.1
+
+
+def test_the_grain_check_says_where_the_water_as_heated_lands_the_mash(tmp_path, monkeypatch):
+    # 60 F grain lands the mash 150.8 F with the 163.7 F strike; heated 3.6 F under it, to 160.1 F, BeerSmith's sum
+    # lands it 3.6 x W / (W + c G + Cs) lower, where it is before the HLT's leftover heat brings it up to the rest.
+    check = goldilocks_on_brew_day(tmp_path, monkeypatch, 60.0).get_state()["grain_check"]
+    g = bs.grain_sum(GOLDILOCKS, "F", 152.0)
+    assert check["landing"] == 150.8 and check["heated_landing"] == 147.7
+    assert check["heated_landing"] == pytest.approx(152.0 + g.miss(160.1, 60.0), abs=0.1)
+    # In a 40 F garage it lands lower still; with no cut, or no grain reading, there is none.
+    assert goldilocks_on_brew_day(tmp_path, monkeypatch, 40.0).get_state()["grain_check"]["heated_landing"] == 145.8
+    assert goldilocks_on_brew_day(tmp_path, monkeypatch, 60.0, hlt=8.0).get_state()["grain_check"]["heated_landing"] is None
+    assert goldilocks_on_brew_day(tmp_path, monkeypatch, None).get_state()["grain_check"]["heated_landing"] is None
 
 
 def test_the_answer_shows_where_the_water_as_heated_lands_the_mash(tmp_path, monkeypatch):
