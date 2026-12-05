@@ -166,6 +166,11 @@ saved in `cbpi-rig-comms`, `rig/2026-11-22.md`), with the change rig update rev 
   reached a rest, so the HLT's heat can't carry the mash over it. DeltaTemp stays 5.4: it
   still sets how far over the HLT may run on a ramp. PID_HERMS reads only the mash tun's own
   probe and `Temp_HLT`.
+  The mash-out is the one step where the mash may go over: from PIDHerms 0.0.9.post18 (rig
+  update rev 73), at mash-out PID_HERMS runs the HLT 8 °F above the target (or DeltaTemp,
+  where that is more), so the mash may go up to 2 °F over. The owner allowed it. The
+  mash-out is a step at 165 °F or more named for a mash out, or the last step that heats the
+  mash tun. Nothing to set.
 - **Boil Kettle, BoilPower:** Boil_Threshold 210, Boil_Power 53, Max_Output 100, P, I
   and D empty (BoilPower then uses 14, 0.03 and 900), SampleTime 2.
 
@@ -208,7 +213,7 @@ the others as below.
 RECOMMENDED VERSIONS rig-update.html rev 73
 cbpi4==4.7.7.post109
 cbpi4gui==0.5.1a3.post96
-cbpi4-PIDHerms==0.0.9.post17
+cbpi4-PIDHerms==0.0.9.post18
 cbpi4-boilpower==0.0.3.post14
 cbpi4-PIDBoil==0.0.9.post5
 cbpi4-PID_AutoTune==0.1.1.post6
@@ -331,7 +336,7 @@ Pi**, where a ready-built package might make them unnecessary. They do no harm.
 
    ```bash
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/craftbeerpi4-ui.git@0ac28202cda741df7beeefa890dbf3cb5b30e7a0
-   pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PIDHerms.git@2e8411d93da5722963e03308125d6eeeeba609c6
+   pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PIDHerms.git@462dd40712565e8f641c86cd28a42961012be4e8
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-boilpower.git@a8743906f9971da1e2e7d44a7938d3bda1fffc46
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PIDBoil.git@b15f07ffea65d9932f7e59da9644e9e5b9f3d5da
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PID_AutoTune.git@75dae0bcecb9e9a9264adf765718bf3cac232f61
