@@ -50,10 +50,13 @@ MARGIN = {"F": 3.6, "C": 2.0}
 #: BoilPower's boil point when the boil kettle has none set.
 BOIL_POINT = {"F": 210.2, "C": 99.0}
 
-PAST_TEXT = ("Above its {target} target and still heating: its element is on by hand, and in MANUAL nothing stops it "
-             "at the target. Turn the element off, or put the {name} in AUTO to hold {target}.")
-BOIL_TEXT = ("Near the boil and still heating: its element is on by hand, and in MANUAL nothing stops it before it "
-             "boils. Turn the element off.")
+#: The alarms, one item a line, as the screens draw them as a list, each naming the kettle.
+PAST_TEXT = ("{name} is over its {target} target and still heating.\n"
+             "{name} is set to MANUAL with its element on, so nothing will stop it.\n"
+             "Turn the element off, or set {name} to AUTO to hold {target}.")
+BOIL_TEXT = ("{name} is near the boil and still heating.\n"
+             "{name} is set to MANUAL with its element on, so nothing will stop it boiling.\n"
+             "Turn the element off.")
 
 # The target of a stretch with no element on by hand: never equal to one.
 _NONE = object()
@@ -261,10 +264,10 @@ class HeatingByHand(CBPiExtension):
             shown = shown[:-2] if shown.endswith(".0") else shown
             text = PAST_TEXT.format(target="{} °{}".format(shown, unit), name=name)
         else:
-            text = BOIL_TEXT
+            text = BOIL_TEXT.format(name=name)
         # INFO, not WARNING: with NOTIFY_ON_ERROR on, a logged warning becomes
-        # a second notification with the same words.
-        logger.info("Heating by hand: %s: %s", name, text)
+        # a second notification with the same words. On one line, as the log keeps one line an entry.
+        logger.info("Heating by hand: %s: %s", name, text.replace("\n", " "))
         try:
             self.cbpi.notify(name, text, NotificationType.ERROR)
         except Exception as e:  # noqa: BLE001 - an alarm never stops a kettle

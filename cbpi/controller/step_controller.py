@@ -1539,14 +1539,14 @@ class StepController(PumpStarts):
             self._ask_kept(
                 "complete", last, lambda step: step.status == StepState.DONE,
                 "Brewing Complete",
-                "Now the yeast will take over",
+                "All brew steps are done. Now the yeast will take over.",
                 NotificationType.INFO,
                 action=[NotificationAction("OK")],
             )
         else:
             self.cbpi.notify(
                 "Brewing Complete",
-                "Now the yeast will take over",
+                "All brew steps are done. Now the yeast will take over.",
                 action=[NotificationAction("OK")],
             )
         self.cbpi.push_update(
@@ -1554,7 +1554,7 @@ class StepController(PumpStarts):
             data=dict(
                 type="info",
                 title="Brewing completed",
-                message="Now the yeast will take over",
+                message="All brew steps are done. Now the yeast will take over.",
             ),
         )
         logging.info("BREWING COMPLETE")

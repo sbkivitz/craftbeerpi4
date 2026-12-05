@@ -99,8 +99,9 @@ STARTED_TEXT = ("Switched on as BrewStart heats the strike water, to keep it fro
 #: stir the HLT." (StepController.may_start_pump).
 ASK_PURPOSE = "stir the HLT"
 RUNOFF_TITLE = "HLT pump"
-RUNOFF_OFF_TEXT = "{} has ended, so the HLT pump is off."
-RUNOFF_WORT_TEXT = "The wort pump is still running, to finish draining the mash tun."
+#: As the runoff ends: one item a line, as the screens draw it as a list; the wort pump's line only while it runs.
+RUNOFF_OFF_TEXT = "{} has ended.\nHLT pump is off."
+RUNOFF_WORT_TEXT = "Wort pump keeps running to drain the mash tun."
 RUNOFF_FAILED_TITLE = "HLT pump still running"
 RUNOFF_FAILED_TEXT = ("{} has ended, but the HLT pump could not be switched off. If it is still sending "
                       "sparge water to the mash tun, the mash tun will fill up: stop it by hand.")
@@ -396,7 +397,7 @@ class HLTPumpWithHeat(CBPiExtension):
             mt = kettle_roles(self.cbpi)["mt"]
             wort = self.cbpi.actor.find_by_id(mt.agitator) if mt is not None and mt.agitator else None
             if wort is not None and _on(wort):
-                text += " " + RUNOFF_WORT_TEXT
+                text += "\n" + RUNOFF_WORT_TEXT
             self.cbpi.notify(RUNOFF_TITLE, text, NotificationType.INFO)
         except Exception as e:  # noqa: BLE001 - the brew goes on whatever this does
             logger.warning("HLT pump: could not switch it off as the runoff ended: %s", e)

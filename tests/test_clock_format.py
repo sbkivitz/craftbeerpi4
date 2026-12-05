@@ -204,7 +204,7 @@ async def _timed(kind, cbpi):
     task = asyncio.create_task(step.run())
     try:
         for _ in range(300):
-            if any("Estimated completion" in m for _, m in cbpi.notes):
+            if any(_ends(m) for _, m in cbpi.notes):
                 return
             await asyncio.sleep(0.01)
     finally:
@@ -224,11 +224,17 @@ def announced(kind, values, now):
         asyncio.run(_timed(kind, cbpi))
     finally:
         time.time = real
-    return next((m for _, m in cbpi.notes if "Estimated completion" in m), cbpi.notes)
+    return next((m for _, m in cbpi.notes if _ends(m)), cbpi.notes)
 
 
-SAID = {MashStep: "Timer started. Estimated completion: ", BoilStep: "Timer started. Estimated completion: ",
-        SpargeStep: "Sparge timer started. Estimated completion: "}
+def _ends(message):
+    """Whether a step's notification says when its timer ends: "Estimated completion" (a mash or boil step), or the
+    sparge's "The sparge timer ends ~" (core 4.7.7.post110)."""
+    return "Estimated completion" in message or "timer ends ~" in message
+
+
+SAID = {MashStep: "Timer started. Estimated completion: {}", BoilStep: "Timer started. Estimated completion: {}",
+        SpargeStep: "The sparge timer ends ~{}."}
 
 
 @pytest.mark.parametrize("kind", [MashStep, BoilStep, SpargeStep])
@@ -239,7 +245,7 @@ SAID = {MashStep: "Timer started. Estimated completion: ", BoilStep: "Timer star
 ], ids=_id)
 def test_a_timer_names_its_end_in_each_format(kind, values, start, said):
     # The estimate is on CraftBeerPi's clock, the one Brew Day shows (mashstep._completion_time).
-    assert announced(kind, values, local(2026, 11, 22, *start)) == SAID[kind] + said
+    assert announced(kind, values, local(2026, 11, 22, *start)) == SAID[kind].format(said)
 
 
 def cooling(values, started, estimate=None):

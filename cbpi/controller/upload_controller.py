@@ -826,7 +826,7 @@ class UploadController:
                             "Sensor": self.kettle.sensor,
                             "Temp": mashin_temp,
                             "Timer": "0",
-                            "Notification": "Target temperature reached. Please add malt.",
+                            "Notification": "The mash tun is at temperature. Add the malt.",
                         },
                         "status_text": "",
                         "status": "I",
@@ -857,7 +857,7 @@ class UploadController:
                                     else str(round(9.0 / 5.0 * step_temp + 32,1))
                                 ),
                                 "Timer": "0",
-                                "Notification": "Target temperature reached. Please add malt.",
+                                "Notification": "The mash tun is at temperature. Add the malt.",
                             },
                             "status_text": "",
                             "status": "I",
@@ -1110,7 +1110,7 @@ class UploadController:
                                 self.mashin if self.mashin != "" else "MashInStep"
                             )
                             Notification = (
-                                "Target temperature reached. Please add malt."
+                                "The mash tun is at temperature. Add the malt."
                             )
                             MashIn_Flag = False
                             if step_name is None or step_name == "":
@@ -1120,7 +1120,7 @@ class UploadController:
                                 self.mashin if self.mashin != "" else "MashInStep"
                             )
                             Notification = (
-                                "Target temperature reached. Please add malt."
+                                "The mash tun is at temperature. Add the malt."
                             )
                             MashIn_Flag = False
                             step_string = {
@@ -1474,7 +1474,7 @@ class UploadController:
                                 self.mashin if self.mashin != "" else "MashInStep"
                             )
                             Notification = (
-                                "Target temperature reached. Please add malt."
+                                "The mash tun is at temperature. Add the malt."
                             )
                             MashIn_Flag = False
                             if step_name is None or step_name == "":
@@ -1484,7 +1484,7 @@ class UploadController:
                                 self.mashin if self.mashin != "" else "MashInStep"
                             )
                             Notification = (
-                                "Target temperature reached. Please add malt."
+                                "The mash tun is at temperature. Add the malt."
                             )
                             MashIn_Flag = False
                             step_string = {
@@ -1832,7 +1832,7 @@ class UploadController:
                                 self.mashin if self.mashin != "" else "MashInStep"
                             )
                             Notification = (
-                                "Target temperature reached. Please add malt."
+                                "The mash tun is at temperature. Add the malt."
                             )
                             MashIn_Flag = False
 
@@ -1846,7 +1846,7 @@ class UploadController:
                                 self.mashin if self.mashin != "" else "MashInStep"
                             )
                             Notification = (
-                                "Target temperature reached. Please add malt."
+                                "The mash tun is at temperature. Add the malt."
                             )
                             MashIn_Flag = False
                             step_string = {

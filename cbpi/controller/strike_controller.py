@@ -1425,7 +1425,7 @@ class StrikeController:
             return
         self.job = None
         if self.answer is None or self.answer["plan"] != job["plan"]:
-            self.failed = dict(at=round(clock.now(), 3), detail="the worker process ended", numbers=job["numbers"])
+            self.failed = dict(at=round(clock.now(), 3), detail="its process stopped", numbers=job["numbers"])
             self.answer = None
         else:
             self.answer["levers_status"] = "failed" if self.answer.get("levers_status") == "working" \

@@ -2,6 +2,7 @@ import asyncio
 import inspect
 import logging
 import math
+import re
 import time
 import warnings
 from datetime import datetime
@@ -282,16 +283,19 @@ class MashInStep(CBPiStep):
             **_keep(self.cbpi),
         ), "malt")
 
+    #: The question for the malt where the step has no Notification of its own, and what an import gives it
+    #: (upload_controller).
+    MALT_WORDS = "The mash tun is at temperature. Add the malt."
+
     def _malt_question(self, again=False):
-        """The step's Notification, and after it the water salts and acids the recipe adds to the mash, when this is
-        the recipe's dough-in and its import had some (StepController.dough_in_words): "Target temperature reached.
-        Please add malt. Add to the mash: 5.00 g Gypsum, 3.00 g Calcium Chloride." Said at the dough-in, where the
-        brewer is, never by BrewStart, which runs while nobody is. Asked `again`, they may be in already: "... If you
-        haven't yet, add to the mash: ..."."""
-        text = self.props.get(
-            "Notification",
-            "Target Temp reached. Please add malt and click next to move on.",
-        )
+        """The question for the malt, one item a line, as the screens draw it as a list: the step's
+        Notification, a sentence a line; the water salts and acids the recipe adds to the mash, when this is the
+        recipe's dough-in and its import had some (StepController.dough_in_words), "Add to the mash: 5.00 g Gypsum,
+        3.00 g Calcium Chloride." - asked `again`, they may be in already: "If you haven't yet, add to the mash: ...";
+        then what NEXT does (_next_words). Said at the dough-in, where the brewer is, never by BrewStart, which runs
+        while nobody is. The recipe keeps its Notification on one line, as the step editor's box is one line."""
+        text = str(self.props.get("Notification", "") or "").strip() or self.MALT_WORDS
+        lines = [s for s in re.split(r"(?<=[.!?])\s+", text) if s]
         words = None
         said = getattr(getattr(self.cbpi, "step", None), "dough_in_words", None)
         if callable(said):
@@ -299,9 +303,32 @@ class MashInStep(CBPiStep):
                 words = said(self.id, again=again)
             except Exception as e:  # noqa: BLE001 - the question is asked all the same
                 logging.warning("Could not name the mash additions for %s: %s", self.name, e)
-        if not words or words in str(text or ""):
-            return text
-        return "{} {}".format(str(text).strip(), words) if str(text or "").strip() else words
+        if words and words not in text:
+            lines.append(words)
+        return "\n".join(lines + self._next_words())
+
+    def _next_words(self):
+        """What NEXT does, on the dough-in: it starts the rest, and the wort pump with it as it is. Held off since the
+        strike (Stop_Pump_At_Strike, a kettle logic running to hold it), it stays off until the brewer starts it, as
+        the first rest asks him; not held, one running keeps running. Nothing for a MashIn heating the strike water
+        on another vessel (holds_water_for_brewer), whose NEXT starts no rest. Never raises."""
+        try:
+            stepper = getattr(self.cbpi, "step", None)
+            holds = getattr(stepper, "holds_water_for_brewer", None)
+            if callable(holds) and holds(self):
+                return []
+            pump = getattr(getattr(self, "kettle", None), "agitator", None)
+            role = getattr(stepper, "pump_role", None)
+            if not (pump and callable(role) and role(pump) == "wort"):
+                return ["Press NEXT to start the rest."]
+            logic = getattr(getattr(self, "kettle", None), "instance", None)
+            if self.props.get("Stop_Pump_At_Strike", "Yes") != "No" and getattr(logic, "state", False) is True:
+                return ["Press NEXT to start the rest. The wort pump stays off until you press Start pump."]
+            return ["Press NEXT to start the rest.",
+                    "The wort pump keeps running if it's on. If it's off, it stays off until you press Start pump."]
+        except Exception as e:  # noqa: BLE001 - the question is asked all the same
+            logging.warning("Could not say what NEXT does for %s: %s", getattr(self, "name", "?"), e)
+            return []
 
     async def change_target(self, temp):
         """Heat or hold to `temp` from now on, while the step runs.
@@ -936,25 +963,29 @@ class MashStep(CBPiStep):
 
 
 #: What a sparge step says once the sparge water is ready, when its
-#: Notification is blank. {temp} is the step's temperature with its unit, and
-#: {pumps} says which pumps are off for the brewer's hoses: ", and both pumps
-#: are off" (SPARGE_PUMPS_OFF, by SpargeStep._pumps_off).
+#: Notification is blank: one item a line, as the screens draw it as a list.
+#: {temp} is the step's temperature with its unit, and {pumps} says which pumps
+#: are off for the brewer's hoses, " Both pumps are off." (SPARGE_PUMPS_OFF, by
+#: SpargeStep._pumps_off), on the first line.
 SPARGE_READY_TEXT = (
-    "The sparge water is ready at {temp}{pumps}. Set the hoses or valves for a fly "
-    "or a batch sparge, start the pumps by hand, then press Sparge started, which "
-    "switches the HLT's AUTO off.")
+    "The sparge water is ready at {temp}.{pumps}\n"
+    "Set the hoses or valves.\n"
+    "Start the pumps by hand.\n"
+    "Press Sparge started. That switches the HLT's AUTO off.")
 #: And what it says at once when it heats nothing: no HLT, or no temperature.
-#: {pumps} here is a sentence: "Both pumps are off. "
+#: Sparge started then leaves the HLT's AUTO alone. {pumps} here is the first
+#: line, "Both pumps are off.\n", or nothing.
 SPARGE_NOW_TEXT = (
-    "{pumps}Set the hoses or valves for a fly or a batch sparge, start the pumps by "
-    "hand, then press Sparge started.")
+    "{pumps}Set the hoses or valves.\n"
+    "Start the pumps by hand.\n"
+    "Press Sparge started.")
 #: Said as Sparge started switches the HLT's AUTO off.
-SPARGE_HLT_OFF_TEXT = "The HLT's AUTO is off now, so its element won't run as the HLT empties."
-#: The pumps a sparge step has switched off, as words, by which are off.
+SPARGE_HLT_OFF_TEXT = "HLT is off."
+#: The pumps a sparge step has switched off, as a sentence, by which are off.
 SPARGE_PUMPS_OFF = {
-    ("hlt", "wort"): "both pumps are off",
-    ("hlt",): "the HLT pump is off",
-    ("wort",): "the wort pump is off",
+    ("hlt", "wort"): "Both pumps are off.",
+    ("hlt",): "The HLT pump is off.",
+    ("wort",): "The wort pump is off.",
 }
 
 
@@ -1132,11 +1163,11 @@ class SpargeStep(CBPiStep):
         pumps = SPARGE_PUMPS_OFF.get(self._pumps_off(), "")
         text = str(self.props.get("Notification", "") or "").strip()
         if text:
-            text = "{} {}.".format(text, pumps[:1].upper() + pumps[1:]) if pumps else text
+            text = "{} {}".format(text, pumps) if pumps else text
         elif heated:
-            text = SPARGE_READY_TEXT.format(temp=self._degrees(), pumps=", and " + pumps if pumps else "")
+            text = SPARGE_READY_TEXT.format(temp=self._degrees(), pumps=" " + pumps if pumps else "")
         else:
-            text = SPARGE_NOW_TEXT.format(pumps=pumps[:1].upper() + pumps[1:] + ". " if pumps else "")
+            text = SPARGE_NOW_TEXT.format(pumps=pumps + "\n" if pumps else "")
         # Kept for a page opened later; taken down when the step is paused or
         # ends, and asked again when it starts again.
         _kept_for(self, self.cbpi.notify(
@@ -1207,8 +1238,9 @@ class SpargeStep(CBPiStep):
             if getattr(self, "_heats", False):
                 said.append(SPARGE_HLT_OFF_TEXT)
             if self.timer is not None:
-                said.append("Sparge timer started. Estimated completion: {}".format(
-                    _completion_time(self.timer, self.cbpi)))
+                # its end on CraftBeerPi's clock; where that can't be worked out, only that it has started
+                ends = _completion_time(self.timer, self.cbpi)
+                said.append("The sparge timer has started." if ends == "unknown" else "The sparge timer ends ~{}.".format(ends))
             if said:
                 self.cbpi.notify(self.name, " ".join(said), NotificationType.INFO)
         await self.push_update()
@@ -1462,15 +1494,15 @@ class WhirlpoolStep(WaitStep):
         unit = "\u00b0" + self._unit()
         try:
             minutes = int(round(self.timer.seconds_left() / 60.0))
-            left = ", with {} minute{} of the stand left".format(
+            left = ", with {} minute{} left".format(
                 minutes, "" if minutes == 1 else "s")
         except Exception:  # noqa: BLE001
             left = ""
         message = (
-            "The wort in {kettle} has cooled to {value:.1f} {u}, below the "
+            "{kettle} has cooled to {value:.1f} {u}, below the "
             "{target} {u} whirlpool{left}. Heat it back to {target} {u} and hold "
-            "it there until the stand ends?".format(
-                kettle=getattr(kettle, "name", None) or "the kettle", value=value,
+            "it until the stand ends?".format(
+                kettle=getattr(kettle, "name", None) or "The kettle", value=value,
                 u=unit, target=_fmt_temp(target), left=left,
             )
         )
@@ -2034,15 +2066,16 @@ class BoilStep(CBPiStep):
         """
         return self.get_config_value("CONFIRM_BEFORE_BOIL", "Yes") != "No"
 
-    def _has_wort_pump(self):
-        """Is there a wort pump - the mash tun's - for starting the boil to switch off?"""
+    def _has_runoff_pump(self):
+        """Is there a pump - the mash tun's wort pump or the HLT's - for starting the boil to switch off
+        (_runoff_over)?"""
         try:
             from cbpi.extension.hltpump import kettle_roles
 
-            mt = kettle_roles(self.cbpi)["mt"]
+            roles = kettle_roles(self.cbpi)
         except Exception:  # noqa: BLE001
             return False
-        return mt is not None and bool(getattr(mt, "agitator", None))
+        return any(k is not None and bool(getattr(k, "agitator", None)) for k in (roles.get("mt"), roles.get("hlt")))
 
     async def _runoff_over(self):
         """The brewer has said the wort is in the boil kettle - Start the boil,
@@ -2079,19 +2112,18 @@ class BoilStep(CBPiStep):
             return None
         hops = self.first_wort_due()
         if hops is None:
-            first = "Move the wort to the boil kettle first"
+            first = "Move the wort to the boil kettle first."
         else:
+            # "for first wort": Brew Day marks the first-wort hops due by these words
             first = ("Add {} to the boil kettle for first wort, then move the wort "
-                     "into it".format(hops or "the first-wort hops"))
-        return (
-            "Ready to boil? " + first + " - the dashboard "
-            "is yours meanwhile. The boil kettle stays off until you press Start "
-            "the boil, or Start on the Brew Steps page." + (
-                " That also switches the wort pump off, so you can move its hoses."
-                if self._has_wort_pump() else "") +
-            " (Set CONFIRM_BEFORE_BOIL to No to go straight on.)",
-            "Start the boil",
-        )
+                     "into it.".format(hops or "the first-wort hops"))
+        # one item a line, as the screens draw it as a list
+        lines = ["Ready to boil?", first,
+                 "The boil kettle stays off until you press Start the boil, or Start on Brew Steps."]
+        if self._has_runoff_pump():
+            lines.append("Either one also switches off the wort pump and the HLT pump.")
+        lines.append("To go straight on next time, set CONFIRM_BEFORE_BOIL to No.")
+        return ("\n".join(lines), "Start the boil")
 
     async def on_start(self):
 
@@ -2171,8 +2203,8 @@ class BoilStep(CBPiStep):
             _kept_for(self, self.cbpi.notify(
                 self.name,
                 "Is the wort in the boil kettle? Nothing will be heated until "
-                "you confirm." + (" That also switches the wort pump off, so you "
-                                  "can move its hoses." if self._has_wort_pump() else "") +
+                "you confirm." + (" That also switches off the wort pump and the HLT pump."
+                                  if self._has_runoff_pump() else "") +
                 " (Set CONFIRM_BEFORE_BOIL to No to skip this.)",
                 NotificationType.WARNING,
                 action=[NotificationAction("Wort transferred",
@@ -2380,7 +2412,7 @@ class BoilStep(CBPiStep):
                 fitted = self._condenser_fitted()
                 _kept_for(self, self.cbpi.notify(
                     self.lid_alert_text,
-                    "Reached temp close to boiling",
+                    "The wort is close to boiling.",
                     NotificationType.WARNING,
                     action=[NotificationAction("Done", self._lid_answered if fitted else None)],
                     **_keep(self.cbpi),
