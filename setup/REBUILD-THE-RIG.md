@@ -211,14 +211,14 @@ the others as below.
 
 ```text
 RECOMMENDED VERSIONS rig-update.html rev 73
-cbpi4==4.7.7.post109
-cbpi4gui==0.5.1a3.post96
+cbpi4==4.7.7.post110
+cbpi4gui==0.5.1a3.post97
 cbpi4-PIDHerms==0.0.9.post18
-cbpi4-boilpower==0.0.3.post14
+cbpi4-boilpower==0.0.3.post15
 cbpi4-PIDBoil==0.0.9.post5
 cbpi4-PID_AutoTune==0.1.1.post6
-cbpi4_BrewStart==1.3.0.post16
-cbpi4-PushOver==0.0.10.post5
+cbpi4_BrewStart==1.3.0.post17
+cbpi4-PushOver==0.0.10.post6
 cbpi4-BrewScribe==0.1.0.dev68
 END RECOMMENDED VERSIONS
 ```
@@ -329,19 +329,19 @@ Pi**, where a ready-built package might make them unnecessary. They do no harm.
 1. Install the server:
 
    ```bash
-   pipx install git+https://github.com/sbkivitz/craftbeerpi4.git@4092c9a6b90bd97eaa5ce2419fe8177a75bf4d0f
+   pipx install git+https://github.com/sbkivitz/craftbeerpi4.git@d07c8e184cc662f68de9f078e2eef524616a9866
    ```
 
 2. Install each plugin into the same environment:
 
    ```bash
-   pipx inject cbpi4 --force git+https://github.com/sbkivitz/craftbeerpi4-ui.git@0ac28202cda741df7beeefa890dbf3cb5b30e7a0
+   pipx inject cbpi4 --force git+https://github.com/sbkivitz/craftbeerpi4-ui.git@fdbea43524786c0d3684ac1ee4493e6ef09439a6
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PIDHerms.git@462dd40712565e8f641c86cd28a42961012be4e8
-   pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-boilpower.git@a8743906f9971da1e2e7d44a7938d3bda1fffc46
+   pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-boilpower.git@24abf518a138e15f24f942a99f92e0d752705bba
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PIDBoil.git@b15f07ffea65d9932f7e59da9644e9e5b9f3d5da
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PID_AutoTune.git@75dae0bcecb9e9a9264adf765718bf3cac232f61
-   pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4_BrewStart.git@9c714a5b3f0f019edcadd7a13783e1fd815b64b0
-   pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PushOver.git@bba4035ad9558bd17420f8dfa21ebdb0e6b283da
+   pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4_BrewStart.git@bb50b961a279253588076b0e5cccc9f5ecca342b
+   pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PushOver.git@a7bf772bb0b3b4c2fde36759a423162b9ef0ffe4
    ```
 
    Each line names the commit that rig update rev 73's step 4 installs, on the branch in
@@ -363,7 +363,7 @@ Pi**, where a ready-built package might make them unnecessary. They do no harm.
    echo "$CBPI_PY"
    ```
 
-   Then paste the block from step 5 of the rig update page. On a version 4.7.7.post109
+   Then paste the block from step 5 of the rig update page. On a version 4.7.7.post110
    install it prints fifty-one lines ending `True`, then `loaded from`.
 
 **Tested on Linux** on 23 Nov 2026 with rev 69's branches: the install and all six
