@@ -137,9 +137,16 @@ would fight over the element every second.
 Each kettle's settings, as the rig held them on 22 Nov 2026 (its own settings-file export,
 saved in `cbpi-rig-comms`, `rig/2026-11-22.md`), with the change rig update rev 73 makes:
 
-- **HLT, PIDBoil:** P 15, I 0.004167, D 0, SampleTime 2, Max_Output 100,
-  Boil_Threshold 208, Max_Boil_Output 85, Boil_Plateau_Minutes 0. Rev 73 doesn't change
-  these: PIDBoil reads only its own P, I and D, so Heat strike water heats the HLT as before.
+- **HLT, PIDBoil:** P 15, I 0.008, D 0, SampleTime 2, Max_Output 100,
+  Boil_Threshold 208, Max_Boil_Output 85, Boil_Plateau_Minutes 0.
+  Rig update rev 73 changes I from 0.004167, what the rig held until then: check a rebuild
+  from before rev 73 against 15 / 0.004167 / 0. The owner decided on 4 Dec. With 0.004167,
+  sparge water heated in the HLT settled 0.63 °F under 168 °F, just outside the 0.5 °F
+  BrewStart needs before it counts the water ready, and a sparge whose heating was stopped
+  and started again was ready about 64 minutes late. With 0.008 it settles 0.46 °F under,
+  and that sparge is ready 25 to 33 minutes late, on the simulator. Strike water still lands
+  within 0.5 °F. PIDBoil reads only its own P, I and D: the Mash Tun's HLT_P/I/D below are
+  separate.
 - **Mash Tun, PID_HERMS:** HLT_Sensor `Temp_HLT`, DeltaTemp 5.4, MashIn_DeltaTemp 12,
   P 2, I .005, D 0, HLT_P 20, HLT_I 0.01, HLT_D 0, SampleTime 2, Max_Pump_Temp 207,
   Max_Output 100, Max_Boil_Output 85, Max_Boil_Temp 208.4, Max_PID_Temp 190.4,
@@ -162,8 +169,8 @@ saved in `cbpi-rig-comms`, `rig/2026-11-22.md`), with the change rig update rev 
 - **Boil Kettle, BoilPower:** Boil_Threshold 210, Boil_Power 53, Max_Output 100, P, I
   and D empty (BoilPower then uses 14, 0.03 and 900), SampleTime 2.
 
-Why each value is what it is: the rig update page, steps 8 and 8b. The HLT gains
-(15 / 0.004167 / 0) were worked out from measurements of this rig. They are not the
+Why each value is what it is: the rig update page, steps 8 and 8b. The HLT gains the rig
+held until rev 73 (15 / 0.004167 / 0) were worked out from measurements of this rig. They are not the
 autotuned 60.63 / 0.1846 / 16.59 that the rig once held: don't put those back.
 
 ### Settings that matter on this rig
@@ -200,7 +207,7 @@ the others as below.
 ```text
 RECOMMENDED VERSIONS rig-update.html rev 73
 cbpi4==4.7.7.post109
-cbpi4gui==0.5.1a3.post95
+cbpi4gui==0.5.1a3.post96
 cbpi4-PIDHerms==0.0.9.post17
 cbpi4-boilpower==0.0.3.post14
 cbpi4-PIDBoil==0.0.9.post5
@@ -323,7 +330,7 @@ Pi**, where a ready-built package might make them unnecessary. They do no harm.
 2. Install each plugin into the same environment:
 
    ```bash
-   pipx inject cbpi4 --force git+https://github.com/sbkivitz/craftbeerpi4-ui.git@d3597dc41822dce9c315d1652f8b92708d8c2bde
+   pipx inject cbpi4 --force git+https://github.com/sbkivitz/craftbeerpi4-ui.git@0ac28202cda741df7beeefa890dbf3cb5b30e7a0
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PIDHerms.git@2e8411d93da5722963e03308125d6eeeeba609c6
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-boilpower.git@a8743906f9971da1e2e7d44a7938d3bda1fffc46
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PIDBoil.git@b15f07ffea65d9932f7e59da9644e9e5b9f3d5da
