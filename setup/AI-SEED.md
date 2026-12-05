@@ -320,7 +320,7 @@ rig. The only difference is the address.
 - Rig update rev 72 is on the rig since 26 Nov (core 4.7.7.post95, web interface post81,
   PIDHerms post12, BrewStart 1.3.0.post11, BoilPower post14, phone alerts 0.0.10.post4,
   BrewScribe dev61). Rev 73 (core post108, web interface post94, PIDHerms post16,
-  BrewStart 1.3.0.post16, phone alerts 0.0.10.post5, BrewScribe dev67) is built and waits for the owner's approval
+  BrewStart 1.3.0.post16, phone alerts 0.0.10.post5, BrewScribe dev68) is built and waits for the owner's approval
   before the rig side gets it. It sets `WATER_LEVEL_WARNINGS` to No on the rig, and its
   first start gives each Recipe Book recipe Heat strike water once, keeping a copy of the
   book first.
