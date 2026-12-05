@@ -442,6 +442,8 @@ class CraftBeerPi:
         # Once, on a HERMS: a Heat strike water step first in each Recipe Book recipe that has none, a copy of the
         # book kept beside it first. Before anything is served, so no page edits the book meanwhile.
         strike_water_step.fix_book(self)
+        # Once, on any brewery, with its own record: the book's BrewStarts with no time, and MashIn's old malt words.
+        strike_water_step.fix_book_start_now(self)
         await self.call_initializer(self.app)
         await self.dashboard.init()
 

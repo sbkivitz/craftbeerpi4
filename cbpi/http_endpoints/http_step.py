@@ -379,6 +379,14 @@ class StepHttpEndpoints(StrikeHttpEndpoints):
           A body that is neither empty nor a JSON object starts nothing, and the answer is 400 with error bad_body.
           The page meant something by it, and CraftBeerPi can't tell whether that was the recipe loaded now.
           Steps given as anything but that recipe's ids - null, say - are recipe_changed.
+
+          {"heat_now": true}, with steps or without (START NOW, held on the brew-day screen): step 1, a BrewStart,
+          has its day, date and time cleared for this brew - the loaded step's, never the Recipe Book's - and the
+          recipe starts, as one command, so Heat strike water heats at once (BrewStart 1.3.0.post18). Should the
+          start fail, its time is put back. Nothing starts, and the answer is 409 with a detail for the brewer, when
+          the step START would start isn't step 1, a BrewStart (error no_brewstart_first), when BrewStart is older
+          than 1.3.0.post18 (brewstart_too_old), or when a step runs already (already_running). heat_now other than
+          true or false is bad_body.
         tags:
         - Step
         parameters:
@@ -393,6 +401,8 @@ class StepHttpEndpoints(StrikeHttpEndpoints):
                 type: array
                 items:
                   type: string
+              heat_now:
+                type: boolean
             example:
                 steps: ["RAuQR8UgWLueQtfXrWxShb", "PkVY88NrEX4VYg4H2tY4Ae", "2Sn46Fc6jRGvES9MuQXHdG"]
         responses:
@@ -401,7 +411,8 @@ class StepHttpEndpoints(StrikeHttpEndpoints):
             "400":
                 description: a body neither empty nor a JSON object - error bad_body - and nothing started
             "409":
-                description: steps given, and nothing started - error recipe_changed, or already_running
+                description: steps given, or heat_now, and nothing started - error recipe_changed, already_running,
+                  no_brewstart_first or brewstart_too_old
         """
         raw = await request.read()
         given = {}
@@ -417,11 +428,18 @@ class StepHttpEndpoints(StrikeHttpEndpoints):
                     detail="Send no body, or a JSON object such as {\"steps\": [...]}. Nothing was started."))
             if "steps" in body:
                 given = dict(steps=body["steps"])
+            if body.get("heat_now") not in (None, True, False):
+                return web.json_response(status=400, data=dict(
+                    error="bad_body", detail="heat_now is true or false. Nothing was started."))
+            if body.get("heat_now") is True:
+                given["heat_now"] = True
         try:
             await self.controller.start(**given)
         except StartRefused as refused:
-            return web.json_response(status=409, data=dict(error=refused.reason, name=refused.name,
-                                                           steps=refused.steps))
+            data = dict(error=refused.reason, name=refused.name, steps=refused.steps)
+            if refused.detail:
+                data["detail"] = refused.detail
+            return web.json_response(status=409, data=data)
         return web.Response(status=200)
 
     @request_mapping(path="/stop", method="POST", auth_required=False)
@@ -556,9 +574,11 @@ class StepHttpEndpoints(StrikeHttpEndpoints):
           - no body, or {}: as a new book recipe named as the steps are, as before.
           With file or name the brew steps then know the book recipe: their basic data's book_file, and
           book_modified, the file's modified time as GET /recipe/ gives it. With no body they don't.
-          What is written is the recipe, not this brew: a BrewStart's day given as a date goes in as Tomorrow at
-          the same time, the strike water as it was before the first USE, and BrewStart's grain temperature blank,
-          while the brew steps keep all three.
+          What is written is the recipe, not this brew: a BrewStart goes in with no day, date or time, so it heats as
+          soon as its step starts (with a BrewStart before 1.3.0.post18, a day given as a date goes in as Tomorrow at
+          the same time), the
+          strike water as it was before the first USE, and BrewStart's grain temperature blank, while the brew steps
+          keep all three.
           Refused, with nothing changed:
           - 400 {"error": "bad_body", "detail"}: not a JSON object, a key other than file and name, both, a file that
             can't be a book recipe's id, or a name that is blank or not text;

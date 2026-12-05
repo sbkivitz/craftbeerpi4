@@ -228,7 +228,7 @@ class UploadController:
             kept = ("Its earlier copy in your Recipe Book was replaced." if replaced
                     else "Kept in your Recipe Book.")
             if strike is not None:
-                kept = "{} {}".format(kept, strike_water_step.IMPORT_WORDS)
+                kept = "{} {}".format(kept, strike_water_step.import_words(self.cbpi))
             self.cbpi.notify("{} recipe imported".format(label),
                              "{}. {}".format(staged["name"], kept), NotificationType.INFO)
             for title, text in held:

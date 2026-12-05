@@ -26,6 +26,7 @@ from tabulate import tabulate
 from ..api.decorator import normalize_action_parameters, resolve_action
 from ..api.step import CBPiStep, StepMove, StepResult, StepState
 from ..api.timer import Timer
+from . import strike_water_step
 from .pump_starts import PumpStarts
 
 
@@ -51,16 +52,20 @@ class StartRefused(Exception):
     """START, told which recipe it was pressed on, started nothing (StepController.start).
 
     reason: "recipe_changed" - the loaded profile isn't that recipe any more -
-    or "already_running" - it is, and a step of it runs already. name and
-    steps say what is loaded: the recipe's name (None when nothing is loaded,
-    or it has no name) and its steps' ids, in order.
+    or "already_running" - it is, and a step of it runs already; with
+    heat_now, "no_brewstart_first" - the step START would start isn't step 1,
+    a BrewStart - or "brewstart_too_old" - the BrewStart installed calls a
+    blank time an error. name and steps say what is loaded: the recipe's name
+    (None when nothing is loaded, or it has no name) and its steps' ids, in
+    order. detail: a sentence for the brewer, or None.
     """
 
-    def __init__(self, reason, name, steps):
+    def __init__(self, reason, name, steps, detail=None):
         super().__init__(reason)
         self.reason = reason
         self.name = name
         self.steps = steps
+        self.detail = detail
 
 
 class StepRunning(Exception):
@@ -1450,7 +1455,7 @@ class StepController(PumpStarts):
         name = basic.get("name")
         return name if isinstance(name, str) and name.strip() else None
 
-    async def start(self, by_brewer=True, steps=_ANY_RECIPE):
+    async def start(self, by_brewer=True, steps=_ANY_RECIPE, heat_now=False):
         """Start the next step - resuming a stopped one first.
 
         `by_brewer` is True when the brewer asked (Start, Resume, Next on a
@@ -1469,6 +1474,15 @@ class StepController(PumpStarts):
         and so does loading a recipe, the same one included. Both checks come
         before the first await here, so no other request can load a recipe or
         start a step between a check and the start.
+
+        `heat_now` (START NOW on the brew-day screen): the step START would
+        start must be step 1, a BrewStart, which then has its day, date and time
+        cleared for this brew - the loaded step's, never the Recipe Book's - so
+        it heats as soon as it starts (BrewStart 1.3.0.post18). Otherwise
+        nothing starts: StartRefused, "no_brewstart_first", or
+        "brewstart_too_old" with a BrewStart that calls a blank time an error.
+        Clearing and starting are one command: should the start fail, the time
+        is put back as it was.
         """
 
         if steps is not self._ANY_RECIPE:
@@ -1482,9 +1496,23 @@ class StepController(PumpStarts):
 
         if self.find_by_status(StepState.ACTIVE) is not None:
             logging.error("Steps already running")
-            if steps is not self._ANY_RECIPE:
+            if steps is not self._ANY_RECIPE or heat_now:
                 raise StartRefused("already_running", self._loaded_name(),
                                    [item.id for item in self.profile])
+            return
+
+        if heat_now:
+            first, before = self._time_dropped_for_heat_now()
+            try:
+                await self.start(by_brewer=by_brewer)
+            except BaseException:
+                self._time_back(first, before)
+                await self.save()
+                raise
+            if getattr(first, "status", None) not in (StepState.ACTIVE, StepState.DONE):
+                logging.warning("START NOW: %s didn't start; its time is put back", first.name)
+                self._time_back(first, before)
+                await self.save()
             return
 
         # A failed step is where the profile stopped, and the brewer's Start
@@ -1681,6 +1709,41 @@ class StepController(PumpStarts):
         # guarded path: start() refuses while another step is ACTIVE, notifies, and
         # persists the new status. Doing it here as well would duplicate that badly.
         await self.start()
+
+    def _time_dropped_for_heat_now(self):
+        """START NOW (start's heat_now): the step START would start - a failed one first, then a stopped one, then the
+        first not yet run - with its day, date and time cleared, for this brew (strike_water_step.NO_TIME). -> (the
+        step, its day, date and time as they were). StartRefused, with nothing changed, unless it is step 1, a
+        BrewStart, and the BrewStart installed heats without a time."""
+        from . import strike_water_step
+
+        loaded = [item.id for item in self.profile]
+        step = (self.find_by_status(StepState.ERROR) or self.find_by_status(StepState.STOP)
+                or self.find_by_status(StepState.INITIAL))
+        if step is None or not self.profile or step is not self.profile[0] \
+                or getattr(step, "type", None) != strike_water_step.TYPE:
+            raise StartRefused("no_brewstart_first", self._loaded_name(), loaded,
+                               "START NOW heats the strike water first, so step 1 must be a BrewStart not yet "
+                               "finished. Nothing was started.")
+        if not strike_water_step.brewstart_heats_without_a_time(self.cbpi):
+            raise StartRefused("brewstart_too_old", self._loaded_name(), loaded,
+                               "This BrewStart can't heat without a time: it needs 1.3.0.post18 or later. Nothing "
+                               "was started.")
+        before = {key: (key in step.props, step.props[key] if key in step.props else None)
+                  for key in strike_water_step.NO_TIME}
+        for key, value in strike_water_step.NO_TIME.items():
+            step.props[key] = value
+        logging.info("START NOW: %s's time cleared for this brew", step.name)
+        return step, before
+
+    @staticmethod
+    def _time_back(step, before):
+        """A step's day, date and time as _time_dropped_for_heat_now found them."""
+        for key, (present, value) in before.items():
+            if present:
+                step.props[key] = value
+            elif key in step.props:
+                del step.props[key]
 
     async def stop(self):
         step = self.find_by_status(StepState.ACTIVE)
@@ -2467,7 +2530,8 @@ class StepController(PumpStarts):
     SOURCE_KEYS = (SOURCE_XML_KEY, SOURCE_XML_RECIPE_KEY)
 
     #: A BrewStart, and how Brew Day gives its day for one brew: as a date (Mode Date; DateTime in older forms). The
-    #: Recipe Book gets it as Tomorrow, at the same time (book_data).
+    #: Recipe Book gets it with no time (book_data), or, with a BrewStart that calls a blank time an error, as Tomorrow
+    #: at the same time.
     BREWSTART_TYPE = "BrewStart"
     BREWSTART_DATE_MODES = ("Date", "DateTime")
     BREWSTART_RECIPE_MODE = "Tomorrow"
@@ -2486,8 +2550,12 @@ class StepController(PumpStarts):
 
         Nor three things Brew Day sets in the steps for one brew, which go in
         as the recipe had them, while the brew steps keep them as they are:
-        - a BrewStart's day given as a date is Tomorrow, at the same time,
-          with no StartDate: by the next brew the date has passed;
+        - a BrewStart goes in with no day, date or time
+          (strike_water_step.NO_TIME), so it heats as soon as its step starts:
+          a set time belongs to one brew day. With a BrewStart that calls a
+          blank time an error (before 1.3.0.post18), a day given as a date is
+          Tomorrow, at the same time, with no StartDate: by the next brew the
+          date has passed;
         - the strike water step's Temp and BrewStart's Ready_Temp, while they
           hold the figure USE wrote, are what they were before the first USE
           (StrikeController.recipe_temps): USE is worked out for each brew;
@@ -2503,6 +2571,7 @@ class StepController(PumpStarts):
             basic.pop(key, None)
         steps = list(map(lambda item: item.to_dict(), self.profile))
         before_use = self._strike_before_use()
+        no_time = strike_water_step.brewstart_heats_without_a_time(self.cbpi)
         for step in steps:
             props = step.get("props")
             if not isinstance(props, dict):
@@ -2510,7 +2579,9 @@ class StepController(PumpStarts):
             props.update(before_use.get(step.get("id")) or {})
             if step.get("type") != self.BREWSTART_TYPE:
                 continue
-            if str(props.get("Mode") or "").strip() in self.BREWSTART_DATE_MODES:
+            if no_time:
+                props.update(strike_water_step.NO_TIME)
+            elif str(props.get("Mode") or "").strip() in self.BREWSTART_DATE_MODES:
                 props["Mode"] = self.BREWSTART_RECIPE_MODE
                 props["StartDate"] = ""
             if "Grain_Temp" in props:

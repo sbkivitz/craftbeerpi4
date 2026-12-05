@@ -13,11 +13,15 @@ not No:
   HLT, is one; the book's copy is left as it is;
 - once, the Recipe Book's recipes without one get one, after a dated copy of the book is kept beside it, recorded so
   it never runs twice.
+Where BrewStart heats without a time (1.3.0.post18), the import says the step heats when it starts; and once, every
+BrewStart in the book has its time cleared and every MashIn still saying an old built-in malt question says today's,
+after another dated copy, said once with how many recipes changed.
 Nothing changes on a brewery that isn't a HERMS, with the setting No, or for a recipe that doesn't mash in the mash
 tun.
 """
 
 import asyncio
+import datetime
 import json
 import os
 import types
@@ -26,7 +30,7 @@ from unittest import mock
 import pytest
 import yaml
 
-from cbpi.api.dataclasses import Props, Step, StepState
+from cbpi.api.dataclasses import NotificationType, Props, Step, StepState
 from cbpi.controller import strike_water_step as sws
 from cbpi.controller.recipe_controller import RecipeController
 from cbpi.controller.upload_controller import UploadController
@@ -42,6 +46,11 @@ class FakeBrewStart:
 
     async def change_target(self, **kwargs):
         pass
+
+
+class NoTimeBrewStart(FakeBrewStart):
+    """BrewStart 1.3.0.post18 on: with no time, it heats as soon as its step starts."""
+    HEATS_WITHOUT_A_TIME = True
 
 
 class OldBrewStart:
@@ -69,22 +78,27 @@ LOGICS = {"PID_HERMS": {"properties": [{"label": "HLT_Sensor"}, {"label": "P"}]}
 
 
 class Brewery:
-    """config, its kettles and steps, and a Recipe Book in `root`."""
+    """config, its kettles and steps, and a Recipe Book in `root`. `no_time`: BrewStart heats without a time, as from
+    1.3.0.post18."""
 
-    def __init__(self, root, kettles=None, logics=LOGICS, brewstart=FakeBrewStart, **settings):
+    def __init__(self, root, kettles=None, logics=LOGICS, brewstart=FakeBrewStart, no_time=False, **settings):
         self.root = root
         (root / "recipes").mkdir(exist_ok=True)
         values = {"TEMP_UNIT": "F", "MASH_TUN": "mt", "BoilKettle": "bk", "GRAIN_ABSORPTION": 0.12,
                   "steps_mashin": "MashInStep", "steps_mash": "MashStep"}
         values.update(settings)
         self.values = values
+        if no_time and brewstart is FakeBrewStart:
+            brewstart = NoTimeBrewStart
+        form = [{"label": "Timing", "options": ["Start at", "Ready by"]}]
         self.cbpi = types.SimpleNamespace(
             config=types.SimpleNamespace(get=lambda k, d=None: values.get(k, d)),
             config_folder=types.SimpleNamespace(get_file_path=lambda name: str(root / name),
                                                 get_recipe_file_by_id=lambda f: str(root / "recipes" / (f + ".yaml"))),
             kettle=types.SimpleNamespace(data=kettles if kettles is not None else rig_kettles(), types=logics),
             step=types.SimpleNamespace(profile=[], load_recipe=mock.AsyncMock(),
-                                       types={"BrewStart": {"class": brewstart}} if brewstart else {}),
+                                       types={"BrewStart": {"class": brewstart, "properties": form}}
+                                       if brewstart else {}),
             figures=None, notify=mock.Mock())
 
     def book(self, file_id, steps, basic=None, mtime=None):
@@ -377,3 +391,196 @@ def test_a_copy_that_cant_be_made_changes_nothing(tmp_path):
     with mock.patch.object(sws.shutil, "copytree", side_effect=OSError("disk full")):
         assert sws.fix_book(b.cbpi) is None
     assert b.read("a")["steps"] == mash() and not (tmp_path / sws.RECORD).exists()
+
+
+# ------------------------------------------------------------------------- no time (BrewStart 1.3.0.post18)
+
+NO_TIME = {"Mode": "", "StartDate": "", "StartTime": ""}
+NOW_WORDS = "It starts with Heat strike water, a BrewStart on the HLT that heats when the step starts."
+NEW_MALT = "The mash tun is at temperature. Add the malt."
+
+
+def imported(b):
+    """Goldilocks imported from BeerXML: (its answer, the recipe kept in the book, the notice's words)."""
+    upload = UploadController(b.cbpi)
+    b.cbpi.upload = upload
+    b.cbpi.recipe = types.SimpleNamespace(keep_import=mock.AsyncMock(return_value=("book-1", False)))
+    upload.get_config_values = mock.Mock()
+    upload._import_problem = mock.Mock(return_value=None)
+
+    async def read(recipe_id):
+        upload._staged = {"name": "Goldilocks", "steps": [dict(s, status_text="") for s in mash()],
+                          "mash_numbers": dict(GOLDILOCKS)}
+
+    upload.xml_recipe_creation = read
+    ok, answer = asyncio.run(upload.import_recipe("xml", "1"))
+    assert ok
+    return answer, b.cbpi.recipe.keep_import.call_args[0][0], b.cbpi.notify.call_args[0][1]
+
+
+def test_an_import_says_the_step_heats_when_it_starts(tmp_path):
+    answer, kept, words = imported(Brewery(tmp_path, no_time=True))
+    assert {k: answer["strike_water"][k] for k in NO_TIME} == NO_TIME and answer["strike_water"]["Timing"] == "Ready by"
+    assert kept["steps"][0]["props"] == answer["strike_water"] and kept["steps"][1]["name"] == "MashIn"
+    assert words == "Goldilocks. Kept in your Recipe Book. " + NOW_WORDS
+
+
+def test_an_import_and_load_write_no_day_date_or_time(tmp_path):
+    b = Brewery(tmp_path, no_time=True)
+    step = sws.strike_step(b.cbpi, GOLDILOCKS, mash(), sws.herms(b.cbpi))
+    assert {k: step["props"][k] for k in NO_TIME} == NO_TIME and step["props"]["Timing"] == "Ready by"
+    path = b.book("plain", mash(), basic={"name": "Plain", "mash_numbers": dict(GOLDILOCKS)})
+    asyncio.run(RecipeController(b.cbpi).brew("plain"))
+    loaded = b.cbpi.step.load_recipe.call_args[0][0]["steps"]
+    assert loaded[0]["name"] == "Heat strike water" and {k: loaded[0]["props"][k] for k in NO_TIME} == NO_TIME
+
+
+def test_an_import_with_an_older_brewstart_still_says_to_set_its_time(tmp_path):
+    answer, _, words = imported(Brewery(tmp_path))
+    assert (answer["strike_water"]["Timing"], answer["strike_water"]["Mode"]) == ("Ready by", "Tomorrow")
+    assert words.endswith("a BrewStart on the HLT: set its time on Brew Day.")
+
+
+def malt(words, kettle_id="mt"):
+    props = {"Temp": "152", "Notification": words}
+    if kettle_id is not None:
+        props["Kettle"] = kettle_id
+    return {"name": "MashIn", "type": "MashInStep", "status": "I", "props": props}
+
+
+OLD_MALT = "Target temperature reached. Please add malt."
+
+
+def start_now_book(b):
+    """a: a Ready by for 06:00 tomorrow, and the old words; b: no time already, the old words and the brewer's after
+    them; c: an older recipe's MashIn on the HLT with the old words; d: a blank question; e: a MashIn with no vessel,
+    the brewer's words around one old sentence; f: other words that merely start alike; a broken file."""
+    rest = mash()[1:]
+    timed = dict(BREWSTART, props=dict(BREWSTART["props"], Timing="Ready by"))
+    on_now = dict(BREWSTART, props=dict(BREWSTART["props"], Timing="Start at", **NO_TIME))
+    b.book("a", [timed, malt(OLD_MALT)] + rest, mtime=1000)
+    b.book("b", [on_now, malt(OLD_MALT + " Stir in the salts.")] + rest, mtime=2000)
+    b.book("c", [malt(OLD_MALT, "hlt"), malt("", "mt")] + rest, mtime=3000)
+    b.book("d", [on_now, malt("")] + rest, mtime=4000)
+    b.book("e", [malt("Please add malt and the salts. Target temperature reached.", None)] + rest, mtime=5000)
+    b.book("f", [malt("Target Temp reached. Please add malt and click next to move on.")] + rest, mtime=6000)
+    (b.root / "recipes" / "broken.yaml").write_text("{not: [yaml")
+
+
+def book_bytes(tmp_path):
+    return {p.stem: p.read_bytes() for p in (tmp_path / "recipes").glob("*.yaml")}
+
+
+def test_maltins_new_words_are_the_ones_an_import_writes_sentence_for_sentence():
+    from cbpi.extension.mashstep import MashInStep
+
+    assert sws.malt_swaps(MashInStep.MALT_WORDS) == {"Target temperature reached.": "The mash tun is at temperature.",
+                                                     "Please add malt.": "Add the malt."}
+    assert sws.malt_words(OLD_MALT, sws.malt_swaps(MashInStep.MALT_WORDS)) == MashInStep.MALT_WORDS == NEW_MALT
+
+
+@pytest.mark.parametrize("brewery", ["herms", "not a herms", "no BrewStart installed"])
+def test_the_books_times_are_cleared_once_in_one_pass_one_copy_and_one_line(tmp_path, brewery):
+    """On any brewery, with its own record: here the Heat strike water fix has run already (its record there)."""
+    kettles = rig_kettles()
+    if brewery == "not a herms":
+        kettles[0].type, kettles[0].heater = "PIDBoil", "MT_HEAT"
+    b = Brewery(tmp_path, kettles=kettles, no_time=True, brewstart=None if "no BrewStart" in brewery
+                else FakeBrewStart)
+    (tmp_path / sws.RECORD).write_text(json.dumps({"version": 1, "added": []}))
+    earlier = ["recipes-before-" + datetime.date.today().isoformat(),
+               "recipes-before-heat-strike-water-" + datetime.date.today().isoformat()]
+    for name in earlier:
+        (tmp_path / name).mkdir()
+    start_now_book(b)
+    before = book_bytes(tmp_path)
+    record = sws.fix_book_start_now(b.cbpi)
+
+    day = datetime.date.today().isoformat()
+    assert record["backup"] == "recipes-before-" + day + "-2", "an earlier copy of that name is never overwritten"
+    assert {f: (tmp_path / record["backup"] / (f + ".yaml")).read_bytes() for f in before} == before, \
+        "the copy is the book as it was, with the old words"
+    assert sorted(p.name for p in tmp_path.iterdir() if p.name.startswith("recipes-")) == sorted(earlier + [record["backup"]])
+    assert [r["file"] for r in record["start_now"]] == ["a"]
+    assert [r["file"] for r in record["malt_words"]] == ["a", "b", "e"] and record["unreadable"] == ["broken.yaml"]
+    a, b_, e = b.read("a"), b.read("b"), b.read("e")
+    assert {k: a["steps"][0]["props"][k] for k in NO_TIME} == NO_TIME and a["steps"][0]["props"]["Timing"] == "Ready by"
+    assert (a["steps"][0]["props"]["Heater_Watts"], a["steps"][0]["props"]["Ready_Temp"]) == (6500, 165)
+    assert a["steps"][1]["props"]["Notification"] == NEW_MALT
+    assert b_["steps"][1]["props"]["Notification"] == NEW_MALT + " Stir in the salts."
+    assert e["steps"][0]["props"]["Notification"] == "Please add malt and the salts. The mash tun is at temperature."
+    assert a["steps"][2:] == mash()[1:] and a["basic"] == {"name": "a"}
+    after = book_bytes(tmp_path)
+    assert {f: after[f] == before[f] for f in "cdf"} == {"c": True, "d": True, "f": True}, \
+        "a MashIn on the HLT, a blank question and other words are left as they are"
+    times = {f: os.path.getmtime(tmp_path / "recipes" / (f + ".yaml")) for f in "abcdef"}
+    assert [times[f] for f in "abcdef"] == [pytest.approx(1000.002), pytest.approx(2000.002), 3000, 4000,
+                                           pytest.approx(5000.002), 6000]
+    assert json.loads((tmp_path / sws.RECORD_START_NOW).read_text())["backup"] == record["backup"]
+
+    said = b.cbpi.notify.call_args_list
+    assert len(said) == 1
+    (title, words, kind), more = said[0][0][:3], said[0][1]
+    assert (title, kind, more["keep"], [x.label for x in more["action"]]) == ("Recipe Book", NotificationType.INFO,
+                                                                             True, ["OK"])
+    assert words == ("3 recipes changed.\n"
+                     "In 1, BrewStart heats as soon as its step starts.\n"
+                     "In 3, MashIn now says \"The mash tun is at temperature. Add the malt.\"\n"
+                     "The book as it was is saved as recipes-before-" + day + "-2.")
+
+    assert sws.fix_book_start_now(b.cbpi) is None
+    assert book_bytes(tmp_path) == after and len(b.cbpi.notify.call_args_list) == 1
+    assert sorted(p.name for p in tmp_path.iterdir() if p.name.startswith("recipes-")) == sorted(earlier + [record["backup"]])
+
+
+def test_with_no_mash_tun_known_every_maltin_is_taken_to_be_on_it(tmp_path):
+    b = Brewery(tmp_path, no_time=True, MASH_TUN=None)
+    b.cbpi.kettle.data = []
+    b.book("c", [malt(OLD_MALT, "hlt")] + mash()[1:])
+    sws.fix_book_start_now(b.cbpi)
+    assert b.read("c")["steps"][0]["props"]["Notification"] == NEW_MALT
+
+
+def test_a_book_with_nothing_to_change_is_recorded_and_nothing_is_said(tmp_path):
+    b = Brewery(tmp_path, no_time=True)
+    b.book("d", [dict(BREWSTART, props=dict(BREWSTART["props"], **NO_TIME)), malt(NEW_MALT), malt("")])
+    record = sws.fix_book_start_now(b.cbpi)
+    assert (record["backup"], record["start_now"], record["malt_words"]) == (None, [], [])
+    assert not b.cbpi.notify.called and (tmp_path / sws.RECORD_START_NOW).exists()
+    assert [p.name for p in tmp_path.iterdir() if p.name.startswith("recipes-")] == []
+
+
+def test_with_a_brewstart_that_calls_a_blank_time_an_error_the_book_waits(tmp_path):
+    b = Brewery(tmp_path)
+    start_now_book(b)
+    before = book_bytes(tmp_path)
+    assert sws.fix_book_start_now(b.cbpi) is None
+    assert book_bytes(tmp_path) == before
+    assert not (tmp_path / sws.RECORD_START_NOW).exists() and not b.cbpi.notify.called
+
+
+def test_a_copy_that_cant_be_made_changes_nothing(tmp_path):
+    b = Brewery(tmp_path, no_time=True)
+    start_now_book(b)
+    before = book_bytes(tmp_path)
+    with mock.patch.object(sws.shutil, "copytree", side_effect=OSError("disk full")):
+        assert sws.fix_book_start_now(b.cbpi) is None
+    assert book_bytes(tmp_path) == before
+    assert not (tmp_path / sws.RECORD_START_NOW).exists() and not b.cbpi.notify.called
+
+
+def test_one_recipe_changed_is_said_in_the_singular_and_a_line_with_none_is_left_out():
+    record = {"start_now": [{"file": "a"}], "malt_words": [{"file": "a"}], "backup": "recipes-before-x"}
+    words = "The mash tun is at temperature. Add the malt."
+    assert sws.start_now_words(record, words).split("\n") == [
+        "1 recipe changed.", "In 1, BrewStart heats as soon as its step starts.",
+        'In 1, MashIn now says "The mash tun is at temperature. Add the malt."',
+        "The book as it was is saved as recipes-before-x."]
+    assert sws.start_now_words(dict(record, start_now=[]), words).split("\n") == [
+        "1 recipe changed.", 'In 1, MashIn now says "The mash tun is at temperature. Add the malt."',
+        "The book as it was is saved as recipes-before-x."]
+    two = dict(record, start_now=[{"file": "a"}, {"file": "b"}], malt_words=[])
+    assert sws.start_now_words(two, words).split("\n") == [
+        "2 recipes changed.", "In 2, BrewStart heats as soon as its step starts.",
+        "The book as it was is saved as recipes-before-x."]
+    assert sws.start_now_words(dict(record, start_now=[], malt_words=[]), words) is None

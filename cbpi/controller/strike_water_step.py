@@ -23,8 +23,14 @@ The step is a BrewStart named NAME, filled in as the recipe pages and Brew Day's
 brewery's HLT and no Campden reminder; on the HLT with no watts from a BrewStart, the HLT element's power the strike
 water box holds (hlt_watts), else none; the water at BeerSmith's strike, else the mash tun's first rest; the
 recipe's water through the HLT, strike and sparge, and the least the HLT keeps over its element and coil, else the
-water of the newest brew that recorded it, else none. Its time is left blank for Brew Day, so it heats nothing until
-the brewer sets it or presses HEAT NOW, and then holds the water until his NEXT, as any BrewStart does.
+water of the newest brew that recorded it, else none. Its time is left blank: with no time, it heats as soon as its
+step starts (BrewStart 1.3.0.post18) - START, or NEXT from the step before, which the brewer presses - and a time set
+on Brew Day has the water ready later. Either way it holds the water until his NEXT, as any BrewStart does.
+
+Once, too, on any brewery, with its own record (fix_book_start_now): every BrewStart in the Recipe Book has its day,
+date and time cleared, as SAVE TO BOOK keeps one (StepController.book_data), so it heats as soon as its step starts,
+and a MashIn on the mash tun has the old sentences of its question for the malt (OLD_MALT_SENTENCES) put in today's
+words, after another copy of the book is kept beside it; how many recipes it changed is said once on every screen.
 """
 
 import copy
@@ -55,8 +61,25 @@ BACKUP = "recipes-before-heat-strike-water-{day}"
 BOOK_MODE = "Tomorrow"
 #: Seconds fix_book puts a changed recipe's file time after what it was.
 KEPT_LATER = 0.002
-#: What the import's notice adds when it put the step first.
-IMPORT_WORDS = "It starts with {}, a BrewStart on the HLT: set its time on Brew Day.".format(NAME)
+#: What the import's notice adds when it put the step first (import_words): with a BrewStart that heats as soon as
+#: its step starts with no time (1.3.0.post18), and with an older one, which needs its time set.
+IMPORT_WORDS = "It starts with {}, a BrewStart on the HLT that heats when the step starts.".format(NAME)
+IMPORT_WORDS_OLD = "It starts with {}, a BrewStart on the HLT: set its time on Brew Day.".format(NAME)
+
+#: A BrewStart's settings with no time: with none, it heats as soon as its step starts (BrewStart 1.3.0.post18). What
+#: SAVE TO BOOK keeps (StepController.book_data), and what fix_book_start_now puts in the Recipe Book once.
+NO_TIME = {"Mode": "", "StartDate": "", "StartTime": ""}
+#: In the config folder once fix_book_start_now has run: when, the copy of the book it kept, and what it changed.
+RECORD_START_NOW = "recipe_book_start_now.json"
+RECORD_START_NOW_VERSION = 1
+#: The copy of the Recipe Book fix_book_start_now keeps beside it before changing it, named with the day.
+BACKUP_START_NOW = "recipes-before-{day}"
+#: MashIn's question for the malt as imports wrote it before 4.7.7.post110, sentence by sentence. fix_book_start_now
+#: puts today's (MashInStep.MALT_WORDS, as an import writes it now) in their places, sentence for sentence, in a
+#: MashIn on the mash tun; any other words are left as they are (malt_words).
+OLD_MALT_SENTENCES = ("Target temperature reached.", "Please add malt.")
+#: Where a question splits into sentences, as MashInStep._malt_question splits it into lines.
+SENTENCE_END = r"(?<=[.!?])\s+"
 
 GAL_L, LB_KG = 3.785411784, 0.45359237
 MASHIN_TYPE, MASH_TYPE = "MashInStep", "MashStep"
@@ -142,6 +165,23 @@ def brewstart_heats(cbpi):
     except Exception:  # noqa: BLE001
         return False
     return isinstance(found, dict) and callable(getattr(found.get("class"), "change_target", None))
+
+
+def brewstart_heats_without_a_time(cbpi):
+    """Whether this CraftBeerPi's BrewStart heats as soon as its step starts when it has no time (1.3.0.post18 on,
+    which says so: its HEATS_WITHOUT_A_TIME). An older one calls a blank time an error and heats nothing. Never
+    raises."""
+    try:
+        found = (getattr(cbpi.step, "types", None) or {}).get(TYPE)
+        return bool(getattr(found.get("class"), "HEATS_WITHOUT_A_TIME", False)) if isinstance(found, dict) else False
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def import_words(cbpi):
+    """What the import's notice adds for the step it put first: that it heats when the step starts, or, with an older
+    BrewStart, that its time is set on Brew Day."""
+    return IMPORT_WORDS if brewstart_heats_without_a_time(cbpi) else IMPORT_WORDS_OLD
 
 
 def has_one(steps, hlt_id, mashin_types=(MASHIN_TYPE,)):
@@ -326,7 +366,8 @@ def strike_step(cbpi, numbers, steps, roles, mode=BOOK_MODE, source=None):
     recipe with mash figures `numbers` (its mash_numbers, or None) and steps `steps`, on the HERMS `roles` (mash tun,
     HLT). `source`: newest_brewstart's answer, if asked already. Its settings, as the recipe pages and Brew Day's
     ADD BREWSTART fill a new BrewStart:
-    - Timing Ready by, its day `mode`, no time and no date: the time is the brewer's, on Brew Day;
+    - Timing Ready by, with no day, date or time (NO_TIME): it heats as soon as its step starts, unless the brewer sets
+      a time on Brew Day. With a BrewStart that calls a blank time an error (before 1.3.0.post18), its day `mode`;
     - Heat_Kettle, Heater_Watts and Campden_Reminder: the newest BrewStart's, which belong to the brewery - its kettle
       when it is one of this brewery's other than the mash tun, its watts only with its kettle - else the HLT and No;
       on the HLT, watts no BrewStart gives (none, blank or not above 0) are the HLT element's power from the strike
@@ -366,7 +407,7 @@ def strike_step(cbpi, numbers, steps, roles, mode=BOOK_MODE, source=None):
                                else ("", "gal" if unit == "F" else "L"))
     campden = str(q.get("Campden_Reminder") or "No")
     props = {
-        "Timing": "Ready by", "Mode": mode, "StartDate": "", "StartTime": "",
+        "Timing": "Ready by", "Mode": "" if brewstart_heats_without_a_time(cbpi) else mode, "StartDate": "", "StartTime": "",
         "Heat_Kettle": kettle.id, "Ready_Temp": round(ready, 1) if ready is not None else "",
         "Volume": volume, "Volume_Unit": volume_unit, "Grain_Temp": "",
         "Heater_Watts": watts if watts is not None else "", "Campden_Reminder": campden if campden == "Yes" else "No",
@@ -427,12 +468,12 @@ def for_brew(cbpi, data):
         return None
 
 
-def _backup(cbpi):
-    """Copy the Recipe Book beside it, named with today's date (BACKUP), a number added when that name is taken.
-    -> the copy's folder name. Raises when it can't be made: the book is then not changed."""
+def _backup(cbpi, pattern=BACKUP):
+    """Copy the Recipe Book beside it, named with today's date (`pattern`: BACKUP, or BACKUP_START_NOW), a number added
+    when that name is taken. -> the copy's folder name. Raises when it can't be made: the book is then not changed."""
     folder = _book_folder(cbpi)
     parent = os.path.dirname(os.path.abspath(folder))
-    base = BACKUP.format(day=datetime.date.today().isoformat())
+    base = pattern.format(day=datetime.date.today().isoformat())
     name, n = base, 1
     while os.path.exists(os.path.join(parent, name)):
         n += 1
@@ -511,4 +552,170 @@ def fix_book(cbpi):
         return record
     except Exception as e:  # noqa: BLE001 - CraftBeerPi starts all the same; it is tried again at the next start
         logger.exception("%s: the Recipe Book could not be checked: %s", NAME, e)
+        return None
+
+
+def malt_swaps(malt_words):
+    """{old sentence: today's} for MashIn's question for the malt: OLD_MALT_SENTENCES against today's words
+    (MashInStep.MALT_WORDS), sentence for sentence; the old words whole against today's whole, should the two ever
+    have different numbers of sentences."""
+    new = [s for s in re.split(SENTENCE_END, str(malt_words or "").strip()) if s]
+    if len(new) == len(OLD_MALT_SENTENCES):
+        return dict(zip(OLD_MALT_SENTENCES, new))
+    return {" ".join(OLD_MALT_SENTENCES): str(malt_words or "").strip()}
+
+
+def malt_words(text, swaps):
+    """MashIn's question `text` with each old sentence in it (`swaps`, malt_swaps) in today's words, where it stands as
+    a sentence of its own: "Target temperature reached. Please add malt. Stir well." becomes "The mash tun is at
+    temperature. Add the malt. Stir well.". Everything else as it was: other words ("Please add malt and the salts."),
+    their spacing, and a blank or missing question, which MashIn asks in today's words anyway."""
+    if not isinstance(text, str) or not text:
+        return text
+    for old, new in swaps.items():
+        text = re.sub(r"(?<!\S)" + re.escape(old) + r"(?!\S)", lambda _m, new=new: new, text)
+    return text
+
+
+def _start_now_changes(entry, mashin_types, swaps, mt_id):
+    """A copy of the book recipe `entry` as fix_book_start_now leaves it, and what changed: (the copy, a BrewStart's
+    time cleared, a MashIn given today's words for the malt). Every BrewStart has its day, date and time cleared
+    (NO_TIME), its Timing as it was. A MashIn on the mash
+    tun `mt_id` gets today's words in place of the old sentences (malt_words); one whose Kettle is set and isn't the
+    mash tun, as StepController.holds_water_for_brewer tells a loaded one - an older recipe's MashIn heating the strike
+    water in the HLT - keeps its words, as the new ones name the mash tun. With no mash tun known, every MashIn is
+    taken to be on it."""
+    fixed = copy.deepcopy(entry)
+    timed = worded = False
+    for step in fixed.get("steps") or []:
+        props = step.get("props") if isinstance(step, dict) else None
+        if not isinstance(props, dict):
+            continue
+        if step.get("type") == TYPE:
+            if any(str(props.get(key) or "").strip() for key in NO_TIME):
+                props.update(NO_TIME)
+                timed = True
+        elif step.get("type") in mashin_types:
+            kettle = props.get("Kettle")
+            if mt_id is not None and kettle and kettle != mt_id:
+                continue
+            words = malt_words(props.get("Notification"), swaps)
+            if words != props.get("Notification"):
+                props["Notification"] = words
+                worded = True
+    return fixed, timed, worded
+
+
+def _mash_tun_id(cbpi):
+    """The mash tun's id, as the brew-day screen and holds_water_for_brewer find it (kettle_roles), or None."""
+    try:
+        from cbpi.extension.hltpump import kettle_roles
+
+        return getattr(kettle_roles(cbpi).get("mt"), "id", None)
+    except Exception as e:  # noqa: BLE001
+        logger.debug("No mash tun for the Recipe Book's MashIn words: %s", e)
+        return None
+
+
+def brewstart_too_old(cbpi):
+    """Whether this CraftBeerPi has a BrewStart that calls a blank time an error (before 1.3.0.post18): a book BrewStart
+    with its time cleared would heat nothing at START. False with none loaded. Never raises."""
+    try:
+        found = (getattr(cbpi.step, "types", None) or {}).get(TYPE)
+    except Exception:  # noqa: BLE001
+        return False
+    return found is not None and not brewstart_heats_without_a_time(cbpi)
+
+
+def start_now_words(record, malt):
+    """What fix_book_start_now says on every screen under "Recipe Book", from its record and MashIn's words now
+    (`malt`), one fact a line:
+
+        7 recipes changed.
+        In 7, BrewStart heats as soon as its step starts.
+        In 5, MashIn now says "The mash tun is at temperature. Add the malt."
+        The book as it was is saved as recipes-before-2026-12-05.
+
+    A line whose count is 0 is left out. None when it changed none."""
+    changed = {r["file"] for r in record["start_now"]} | {r["file"] for r in record["malt_words"]}
+    if not changed:
+        return None
+    lines = ["{} recipe{} changed.".format(len(changed), "" if len(changed) == 1 else "s")]
+    if record["start_now"]:
+        lines.append("In {}, BrewStart heats as soon as its step starts.".format(len(record["start_now"])))
+    if record["malt_words"]:
+        lines.append('In {}, MashIn now says "{}"'.format(len(record["malt_words"]), str(malt or "").strip()))
+    lines.append("The book as it was is saved as {}.".format(record["backup"]))
+    return "\n".join(lines)
+
+
+def fix_book_start_now(cbpi):
+    """Once, at a start, on any brewery, HERMS or not: every BrewStart in the Recipe Book has its day, date and time
+    cleared (NO_TIME), its Timing as it was, as SAVE TO BOOK keeps one now (StepController.book_data), so it heats as
+    soon as its step starts: a set time belongs to one brew day, and a recipe loaded on brew-day morning with "ready by
+    7:00, Tomorrow" would wait a whole day. In
+    the same pass, a MashIn on the mash tun has the old sentences of its question for the malt (OLD_MALT_SENTENCES) put
+    in today's words (MashInStep.MALT_WORDS, as an import writes them), sentence for sentence, and every other word
+    kept; a blank question, and a MashIn on another vessel, are left as they are (_start_now_changes). Only the book's
+    files change: the brew steps are left alone, so LOAD brings the new words, and nothing heats until a step is
+    started.
+
+    One copy of the book is kept beside it first (BACKUP_START_NOW), and only if a recipe is to change; if it can't be
+    made, nothing changes. Each changed recipe is written in one write, keeping everything else it had, and its file's
+    time KEPT_LATER later, as fix_book does: the book's order and dates stay as they were, and a page that loaded it
+    before can tell its book copy has changed since (LOAD AGAIN). How many recipes it changed, and how many of each
+    change, is said once, kept on every screen until OK (start_now_words): it runs as CraftBeerPi starts, before any
+    page is open. Nothing is said when it changed none.
+
+    Done once: RECORD_START_NOW, its own record in the config folder, says when, the copy, and the recipes it changed,
+    so it runs on a book fix_book has changed already, and never again while its record is there. With a BrewStart
+    loaded that calls a blank time an error (brewstart_too_old) nothing is changed or recorded, so it runs the first
+    time CraftBeerPi starts with one that heats without a time. Interrupted, it runs again at the next start, and a recipe changed already
+    is left as it is. -> the record, or None when it didn't run. Never raises."""
+    try:
+        record_path = cbpi.config_folder.get_file_path(RECORD_START_NOW)
+        if os.path.exists(record_path):
+            return None
+        if brewstart_too_old(cbpi):
+            logger.info("Recipe Book: BrewStart calls a blank time an error (before 1.3.0.post18), so the book is left "
+                        "as it is for now")
+            return None
+        from cbpi.extension.mashstep import MashInStep
+
+        mashin = _mash_types(cbpi)[0]
+        swaps, mt_id = malt_swaps(MashInStep.MALT_WORDS), _mash_tun_id(cbpi)
+        book, bad = _book(cbpi)
+        record = {"version": RECORD_START_NOW_VERSION,
+                  "done_at": datetime.datetime.now().isoformat(timespec="seconds"), "backup": None,
+                  "mash_tun": mt_id, "start_now": [], "malt_words": [], "unreadable": bad}
+        change = []
+        for file_id, entry, modified, path in book:
+            fixed, timed, worded = _start_now_changes(entry, mashin, swaps, mt_id)
+            if timed or worded:
+                change.append((modified, file_id, fixed, path, timed, worded))
+        if change:
+            record["backup"] = _backup(cbpi, BACKUP_START_NOW)
+            logger.info("Recipe Book: copied to %s before %d recipe(s) are changed", record["backup"], len(change))
+            for modified, file_id, fixed, path, timed, worded in sorted(change, key=lambda c: c[0]):
+                atomic_write_text(path, yaml.dump(fixed, indent=4, sort_keys=True))
+                try:
+                    os.utime(path, (modified + KEPT_LATER, modified + KEPT_LATER))
+                except OSError as e:
+                    logger.warning("Recipe Book: %s keeps today's time: %s", file_id, e)
+                name = (fixed.get("basic") or {}).get("name") if isinstance(fixed.get("basic"), dict) else None
+                for kind, done in (("start_now", timed), ("malt_words", worded)):
+                    if done:
+                        record[kind].append({"file": file_id, "name": name})
+        atomic_write_text(record_path, json.dumps(record, indent=4, sort_keys=True))
+        logger.info("Recipe Book checked once: %d BrewStart recipe(s) with the time cleared, %d MashIn question(s) "
+                    "given the new words, %d unreadable", len(record["start_now"]),
+                    len(record["malt_words"]), len(bad))
+        words = start_now_words(record, MashInStep.MALT_WORDS)
+        if words:
+            from cbpi.api.dataclasses import NotificationAction, NotificationType
+
+            cbpi.notify("Recipe Book", words, NotificationType.INFO, action=[NotificationAction("OK")], keep=True)
+        return record
+    except Exception as e:  # noqa: BLE001 - CraftBeerPi starts all the same; it is tried again at the next start
+        logger.exception("Recipe Book: could not clear its BrewStarts' times: %s", e)
         return None

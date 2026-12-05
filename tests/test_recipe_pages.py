@@ -413,6 +413,19 @@ def test_the_book_gets_brewstarts_date_as_tomorrow_at_its_time_and_no_grain_temp
     assert (live["Mode"], live["StartDate"], live["Grain_Temp"]) == ("Date", "2026-11-23", 64.0)
 
 
+def test_with_a_brewstart_that_heats_without_a_time_the_book_gets_none(tmp_path):
+    """BrewStart 1.3.0.post18 on heats as soon as its step starts with no time, so the book keeps a BrewStart with no
+    day, date or time, its Timing as it was; the brew steps keep theirs."""
+    steps = tonights_steps(tmp_path)
+    steps.types = {"BrewStart": {"class": type("BrewStart", (), {"HEATS_WITHOUT_A_TIME": True})}}
+    steps.cbpi.step = steps
+    book = booked(steps)
+    assert (book["bs"]["Mode"], book["bs"]["StartDate"], book["bs"]["StartTime"]) == ("", "", "")
+    assert (book["bs"]["Timing"], book["bs"]["Grain_Temp"]) == ("Ready by", "")
+    live = steps.profile[0].props
+    assert (live["Mode"], live["StartDate"], live["StartTime"]) == ("Date", "2026-11-23", "07:00")
+
+
 @pytest.mark.parametrize("mode, kept", [("DateTime", "Tomorrow"), ("Today", "Today"), ("Tomorrow", "Tomorrow")])
 def test_only_a_day_given_as_a_date_goes_in_as_tomorrow(tmp_path, mode, kept):
     book = booked(tonights_steps(tmp_path, mode=mode))

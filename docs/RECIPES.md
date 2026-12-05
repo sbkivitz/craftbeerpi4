@@ -156,9 +156,36 @@ newest BrewStart CraftBeerPi has. When no BrewStart gives the HLT's element, its
 the HLT element's power the strike water box keeps in `strike_plant.json` in the config
 folder (`hlt.watts`); without that file they stay blank, and the step can't work out when
 to start heating until you give the Element on Brew Steps or in the Recipe Book. Its time
-is left blank: it heats nothing until you set
-the time on Brew Day or press HEAT NOW, and holds the water until you press NEXT.
+is left blank: with no time it heats as soon as its step starts (BrewStart 1.3.0.post18 or
+later), and holds the water until you press NEXT. Set a time on Brew Day to have the water
+ready later. An older BrewStart heats nothing until you set the time or press HEAT NOW.
 On any other brewery, or with `AddStrikeWaterStep` `No`, recipes come in as they are.
+
+#### The Recipe Book keeps no time
+
+A set time belongs to one brew day, so SAVE TO BOOK writes a BrewStart with no day, date
+or time (with BrewStart 1.3.0.post18 or later): it heats as soon as its step starts, and
+the brew steps keep the time you set. Once, when CraftBeerPi starts,
+on any brewery (with a BrewStart 1.3.0.post18 or later, if one is installed), every
+BrewStart in the book has its day, date and time cleared, its Timing as it was. The same pass brings MashIn's question for
+the malt up to date, in a MashIn on the mash tun: "Target temperature reached." becomes
+"The mash tun is at temperature." and "Please add malt." becomes "Add the malt.", as an
+import writes them. Any other words are kept, a blank question stays blank, and a MashIn
+on another vessel, such as an older recipe's on the HLT, keeps its words. A copy of the
+book is kept beside it first (`recipes-before-<date>`), each changed recipe
+keeps its place in the book (a recipe on Brew Day that changed is offered LOAD AGAIN),
+`recipe_book_start_now.json` in the config folder records what changed, so it never runs
+twice, and every screen is told once, under *Recipe Book*, one fact a line (a line whose
+count is 0 is left out):
+
+```
+9 recipes changed.
+In 9, BrewStart heats as soon as its step starts.
+In 8, MashIn now says "The mash tun is at temperature. Add the malt."
+The book as it was is saved as recipes-before-2026-12-04.
+```
+
+The brew steps are left as they are.
 
 > **Step temperatures keep a tenth of a degree.** `67.5` stays `67.5`, and a
 > Celsius file on a Fahrenheit server gives `152.6`.

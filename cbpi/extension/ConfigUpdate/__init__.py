@@ -552,8 +552,8 @@ class ConfigUpdate(CBPiExtension):
             "Yes: on a HERMS, where the mash is heated through the HLT, a recipe starts with Heat strike water, a "
             "BrewStart that heats the strike water in the HLT and holds it until you press NEXT. Every import adds "
             "it, LOAD adds it to a recipe that has no BrewStart and no MashIn on the HLT, and the Recipe Book's "
-            "recipes got it once, a copy of the book kept beside it. Its time is left for Brew Day: it heats "
-            "nothing until you set it or press HEAT NOW. No: recipes as they are")
+            "recipes got it once, a copy of the book kept beside it. With no time, it heats as soon as its step "
+            "starts. Set a time on Brew Day to have the water ready later. No: recipes as they are")
         if AddStrikeWater is None or CONFIG_STATUS is None or CONFIG_STATUS != self.version:
             if AddStrikeWater is None:
                 logger.info("INIT AddStrikeWaterStep")
