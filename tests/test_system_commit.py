@@ -92,6 +92,7 @@ def test_system_state_has_the_commit_beside_the_version():
     cbpi.fermenter.get_fermenter_steps.return_value = []
     cbpi.config.get.return_value = "No"
     cbpi.plugin.load_plugin_list = mock.AsyncMock(return_value=[{"Version": "0.5.1"}])
+    cbpi.plugin.brewscribe = True
     cbpi.upload.get_brewfather_recipes = mock.AsyncMock(return_value=[])
     ep = SystemHttpEndpoints.__new__(SystemHttpEndpoints)
     ep.cbpi = cbpi
@@ -99,5 +100,6 @@ def test_system_state_has_the_commit_beside_the_version():
     data = json.loads(asyncio.run(ep.state(None)).text)
     assert data["commit"] == "abc1234"
     assert "+" not in data["version"]
+    assert data["brewscribe"] is True
     ep.controller.commit = None
     assert json.loads(asyncio.run(ep.state(None)).text)["commit"] is None
