@@ -212,7 +212,7 @@ the others as below.
 ```text
 RECOMMENDED VERSIONS rig-update.html rev 73
 cbpi4==4.7.7.post112
-cbpi4gui==0.5.1a3.post98
+cbpi4gui==0.5.1a3.post99
 cbpi4-PIDHerms==0.0.9.post18
 cbpi4-boilpower==0.0.3.post15
 cbpi4-PIDBoil==0.0.9.post5
@@ -335,7 +335,7 @@ Pi**, where a ready-built package might make them unnecessary. They do no harm.
 2. Install each plugin into the same environment:
 
    ```bash
-   pipx inject cbpi4 --force git+https://github.com/sbkivitz/craftbeerpi4-ui.git@76628894515c723e656c03d0023f142cb390e1ee
+   pipx inject cbpi4 --force git+https://github.com/sbkivitz/craftbeerpi4-ui.git@959d73d621e80e51fdf1eb973fdfd32a6a8036db
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PIDHerms.git@462dd40712565e8f641c86cd28a42961012be4e8
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-boilpower.git@24abf518a138e15f24f942a99f92e0d752705bba
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PIDBoil.git@b15f07ffea65d9932f7e59da9644e9e5b9f3d5da
