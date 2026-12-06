@@ -15,10 +15,15 @@ BrewStart heating the strike water. So, on the server, with no page open too:
 - While a BrewStart step is the step running, when its heating starts - the
   HLT's own AUTO - the HLT pump is switched on, and a notification says why
   and asks for its valves to be checked. Nobody may be there: BrewStart heats
-  the water before the brewer is up. A BrewStart step starting asks for the
-  pump and its valves to be checked, and waits for an answer. Started with
-  its valves set to move water to the mash tun, the pump would empty the HLT
-  into it and could leave the element dry.
+  the water before the brewer is up. A BrewStart step that waits for a time
+  still to come asks for the pump and its valves to be checked before he
+  leaves it, and waits for an answer: started with its valves set to move
+  water to the mash tun, the pump would empty the HLT into it and could leave
+  the element dry. One whose heating starts as it starts - no time, a passed
+  one, START NOW, HEAT NOW - asks nothing: the brewer is there, and the
+  notification as the pump comes on is the one line he needs. A BrewStart
+  says which (its waits_for_its_time(), 1.3.0.post19 on); an older one is
+  asked about whenever it starts.
 - Before the sparge, when anything else starts heating the HLT - its own AUTO
   under another step, or the mash tun's HERMS - with the HLT pump off, the
   brewer is asked to start it: "Start the HLT pump to stir the HLT.", with
@@ -259,6 +264,8 @@ class HLTPumpWithHeat(CBPiExtension):
     def __init__(self, cbpi, watch=True):
         self.cbpi = cbpi
         self._source = None
+        # The BrewStart step whose HLT pump check waits until it says whether it waits for its time (step_event).
+        self._check_for = None
         # The switch-offs as the runoff and as the recipe end, while they run: for a test to wait on.
         self._runoff_task = None
         self._recipe_task = None
@@ -285,10 +292,12 @@ class HLTPumpWithHeat(CBPiExtension):
     async def look(self):
         """When a logic has just started heating the HLT, before the sparge,
         with the HLT pump off: switch it on if that is BrewStart's heating,
-        else ask the brewer for it."""
+        else ask the brewer for it. And ask for the HLT pump to be checked
+        once a BrewStart just started says it waits for its time."""
         if not self.enabled():
             self._source = None
             return
+        self._check_if_waiting()
         hlt, pump_id = hlt_pump(self.cbpi)
         now = heat_source(self.cbpi, hlt) if hlt is not None else None
         # Only a logic starting to heat starts the pump. The element switched on by hand never does: the brewer heating
@@ -328,9 +337,14 @@ class HLTPumpWithHeat(CBPiExtension):
     def step_event(self, event, snapshot):
         """A step listener (StepController.add_listener).
 
-        When a BrewStart step starts - the brew set up to start later by
-        itself - ask for the HLT pump and its valves to be checked, kept on
-        every page until answered, or until that step is stopped or over.
+        When a BrewStart step starts that waits for a time still to come - the
+        brew set up to start later by itself - ask for the HLT pump and its
+        valves to be checked, kept on every page until answered, or until that
+        step is stopped or over. A BrewStart that says whether it waits
+        (waits_for_its_time) only says so once its start has run, after this
+        event: so it is asked about from look, once it says it waits - at once,
+        or later, its settings mended - and never while its heating starts as
+        it starts. An older one is asked about here, as it starts.
 
         When a step named for the runoff ends, and the next step is not one,
         switch the HLT pump off; and switch it off when the last step ends,
@@ -351,6 +365,44 @@ class HLTPumpWithHeat(CBPiExtension):
             return
         if hlt_pump(self.cbpi)[1] is None:
             return
+        if callable(getattr(getattr(self._step(step_id), "instance", None), "waits_for_its_time", None)):
+            self._check_for = step_id
+            return
+        self._ask_check(step_id)
+
+    def _step(self, step_id):
+        """The brew step `step_id`, or None."""
+        find = getattr(getattr(self.cbpi, "step", None), "find_by_id", None)
+        try:
+            return find(step_id) if callable(find) else None
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _check_if_waiting(self):
+        """The BrewStart step started (step_event): ask for the HLT pump to be checked once it says it waits for its
+        time. Its start not yet worked out (None), or no wait (False) - heating, holding, waiting for HEAT NOW or for
+        settings that a save may mend - it is looked at again; it is forgotten once that step no longer runs."""
+        step_id = self._check_for
+        if step_id is None:
+            return
+        step = self._step(step_id)
+        if step is None or getattr(step, "status", None) != StepState.ACTIVE \
+                or getattr(step, "type", None) not in SCHEDULED_STEPS:
+            self._check_for = None
+            return
+        try:
+            waits = step.instance.waits_for_its_time()
+        except Exception as e:  # noqa: BLE001 - not known not to wait: asked, as an older BrewStart is
+            logger.debug("HLT pump: could not tell whether %s waits for its time: %s", step_id, e)
+            waits = True
+        if waits is True:
+            self._check_for = None
+            if hlt_pump(self.cbpi)[1] is not None:
+                self._ask_check(step_id)
+
+    def _ask_check(self, step_id):
+        """"Check the HLT pump", kept with the BrewStart step `step_id` until answered, or that step is stopped or
+        over."""
         notification_id = self.cbpi.notify(CHECK_TITLE, CHECK_TEXT.format(SETTING), NotificationType.WARNING,
                                            action=[NotificationAction("Checked")], keep=True)
         keep = getattr(self.cbpi.step, "keep_step_prompt", None)
