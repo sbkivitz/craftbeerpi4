@@ -211,13 +211,13 @@ the others as below.
 
 ```text
 RECOMMENDED VERSIONS rig-update.html rev 73
-cbpi4==4.7.7.post110
+cbpi4==4.7.7.post112
 cbpi4gui==0.5.1a3.post97
 cbpi4-PIDHerms==0.0.9.post18
 cbpi4-boilpower==0.0.3.post15
 cbpi4-PIDBoil==0.0.9.post5
 cbpi4-PID_AutoTune==0.1.1.post6
-cbpi4_BrewStart==1.3.0.post17
+cbpi4_BrewStart==1.3.0.post19
 cbpi4-PushOver==0.0.10.post6
 cbpi4-BrewScribe==0.1.0.dev68
 END RECOMMENDED VERSIONS
@@ -329,7 +329,7 @@ Pi**, where a ready-built package might make them unnecessary. They do no harm.
 1. Install the server:
 
    ```bash
-   pipx install git+https://github.com/sbkivitz/craftbeerpi4.git@d07c8e184cc662f68de9f078e2eef524616a9866
+   pipx install git+https://github.com/sbkivitz/craftbeerpi4.git@cf55da9183f0be02cbce2595ddee89c5f2d8cc26
    ```
 
 2. Install each plugin into the same environment:
@@ -340,7 +340,7 @@ Pi**, where a ready-built package might make them unnecessary. They do no harm.
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-boilpower.git@24abf518a138e15f24f942a99f92e0d752705bba
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PIDBoil.git@b15f07ffea65d9932f7e59da9644e9e5b9f3d5da
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PID_AutoTune.git@75dae0bcecb9e9a9264adf765718bf3cac232f61
-   pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4_BrewStart.git@bb50b961a279253588076b0e5cccc9f5ecca342b
+   pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4_BrewStart.git@38e7c0f40ebbe7863b4ffb62674d2ac2b4527e5b
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PushOver.git@a7bf772bb0b3b4c2fde36759a423162b9ef0ffe4
    ```
 
@@ -363,8 +363,8 @@ Pi**, where a ready-built package might make them unnecessary. They do no harm.
    echo "$CBPI_PY"
    ```
 
-   Then paste the block from step 5 of the rig update page. On a version 4.7.7.post110
-   install it prints fifty-one lines ending `True`, then `loaded from`.
+   Then paste the block from step 5 of the rig update page. On a version 4.7.7.post112
+   install it prints fifty-two lines ending `True`, then `loaded from`.
 
 **Tested on Linux** on 23 Nov 2026 with rev 69's branches: the install and all six
 injects worked, `pipx list` showed exactly rev 69's versions, and step 5's check printed

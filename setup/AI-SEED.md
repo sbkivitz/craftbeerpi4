@@ -78,7 +78,8 @@ In the owner's words where he gave them.
   BrewStart takes the place of a 'Heat Strike Water' step. Without it, the recipe I'm
   looking at (8012) jumps right to mashIn... that's not correct." (2 Dec). Every import puts
   it first, LOAD adds it to a recipe without one, and the Recipe Book's recipes get it once
-  (`AddStrikeWaterStep`, Yes by default). Its time is left blank for Brew Day.
+  (`AddStrikeWaterStep`, Yes by default). Its time is left blank: from BrewStart 1.3.0.post18 it
+  heats as soon as its step starts, and a time is only for having the water ready later.
 - **Pumps.** During mash-in the wort pump waits until the HLT is close: "only run the pump
   when the temp is approaching the target". No pump rests: "I don't want pump rest!"
   (PID_HERMS's `Pump_Rest` is No; left blank it counts as Yes). Any
@@ -319,8 +320,8 @@ rig. The only difference is the address.
 
 - Rig update rev 72 is on the rig since 26 Nov (core 4.7.7.post95, web interface post81,
   PIDHerms post12, BrewStart 1.3.0.post11, BoilPower post14, phone alerts 0.0.10.post4,
-  BrewScribe dev61). Rev 73 (core post110, web interface post97, PIDHerms post18,
-  BrewStart 1.3.0.post17, BoilPower post15, phone alerts 0.0.10.post6, BrewScribe dev68) is built and waits for the owner's approval
+  BrewScribe dev61). Rev 73 (core post112, web interface post97, PIDHerms post18,
+  BrewStart 1.3.0.post19, BoilPower post15, phone alerts 0.0.10.post6, BrewScribe dev68) is built and waits for the owner's approval
   before the rig side gets it. It sets `WATER_LEVEL_WARNINGS` to No on the rig, and its
   first start gives each Recipe Book recipe Heat strike water once, keeping a copy of the
   book first.
