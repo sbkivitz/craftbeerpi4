@@ -301,22 +301,22 @@ class KettleController(BasicController):
         # heating element: the HLT element heats the mash through a coil, so the
         # HLT and the mash tun genuinely share it. What is not correct is for
         # both logics to be RUNNING at once. PID_HERMS drives that element from
-        # the mash temperature while Hysteresis drives it from the HLT's own
-        # target, and every second one of them undoes the other.
+        # the mash temperature while PIDBoil or Hysteresis drives it from the
+        # HLT's own target, and every second one of them undoes the other.
         #
         # The dangerous direction is specific: the HLT logic holds its own
         # setpoint, which may be left over from an earlier step, so it can hold
         # the element on while the cascade is trying to ease it off - and the
         # mash overshoots.
         #
-        # Warned rather than blocked. There is no legitimate reason to run both,
-        # but refusing to start a kettle the brewer explicitly asked for is a
-        # surprising way to find that out, and the brewer may be doing something
-        # deliberate that this cannot see.
+        # Auto-handoff: stop any other running kettle logic on the same heater
+        # before starting this one, and tell the brewer clearly. Wrapped in
+        # try/except so a failure stopping or checking can never stop the
+        # requested kettle from starting.
         try:
-            await self._warn_if_heater_shared(id)
+            await self._stop_shared_heaters(id)
         except Exception as e:  # noqa: BLE001
-            logging.debug("shared-heater check skipped: %s", e)
+            logging.debug("shared-heater handoff skipped: %s", e)
         # The brewer switching the mash tun's AUTO on himself (POST /kettle/{id}/on or /toggle): he is there, and
         # says the strike water is in it, so its wort pump may run (StepController.strike_move_refuses). A step or
         # a plugin switching it on says nothing of the sort.
@@ -345,7 +345,7 @@ class KettleController(BasicController):
         except Exception as e:  # noqa: BLE001
             logging.warning("Kettle %s started, but the pages could not be told: %s", id, e)
 
-    async def _warn_if_heater_shared(self, id):
+    async def _stop_shared_heaters(self, id):
         item = self.find_by_id(id)
         heater = getattr(item, "heater", None)
         if not heater:
@@ -360,20 +360,51 @@ class KettleController(BasicController):
         if not clashes:
             return
 
-        names = ", ".join(getattr(k, "name", k.id) for k in clashes)
-        message = (
-            "'{}' and '{}' drive the same heater. Both logics are now running "
-            "and will fight over it - one holding the element on while the "
-            "other tries to ease it off. Stop whichever one you do not want "
-            "controlling it.".format(getattr(item, "name", id), names)
-        )
-        logging.warning("Kettle: %s", message)
-        try:
-            from cbpi.api.dataclasses import NotificationType
+        stopped, failed = [], []
+        for other in clashes:
+            try:
+                await self.stop(other.id)
+            except Exception as e:  # noqa: BLE001
+                logging.error(
+                    "Kettle: could not stop '%s' on shared heater: %s",
+                    getattr(other, "name", other.id), e,
+                )
+            instance = getattr(other, "instance", None)
+            if instance is not None and getattr(instance, "running", False):
+                failed.append(other)
+            else:
+                stopped.append(other)
 
-            self.cbpi.notify("Shared heater", message, NotificationType.WARNING)
-        except Exception:  # noqa: BLE001
-            self.cbpi.notify("Shared heater", message)
+        starting = getattr(item, "name", id)
+        if stopped:
+            names = ", ".join("'{}'".format(getattr(k, "name", k.id)) for k in stopped)
+            verb = "was" if len(stopped) == 1 else "were"
+            message = (
+                "{} AUTO {} stopped because '{}' shares the same heater."
+                .format(names, verb, starting)
+            )
+            logging.info("Kettle: %s", message)
+            try:
+                from cbpi.api.dataclasses import NotificationType
+
+                self.cbpi.notify("Shared heater", message, NotificationType.INFO)
+            except Exception:  # noqa: BLE001
+                self.cbpi.notify("Shared heater", message)
+
+        if failed:
+            names = ", ".join("'{}'".format(getattr(k, "name", k.id)) for k in failed)
+            message = (
+                "Could not stop {} AUTO before starting '{}' on the same "
+                "heater. Stop whichever one you do not want controlling it."
+                .format(names, starting)
+            )
+            logging.warning("Kettle: %s", message)
+            try:
+                from cbpi.api.dataclasses import NotificationType
+
+                self.cbpi.notify("Shared heater", message, NotificationType.WARNING)
+            except Exception:  # noqa: BLE001
+                self.cbpi.notify("Shared heater", message)
 
     async def toggle(self, id):
 
