@@ -2441,10 +2441,10 @@ class StepController(PumpStarts):
     #: another runoff step starts, nor after a restart. Underscored: cleared by a reset and never kept in a recipe.
     SPARGE_ASKED_PROP = "_sparge_additions_asked"
 
-    def _additions_words(self, key):
-        """'5.00 g Gypsum, 3.00 g Calcium Chloride': the loaded recipe's water salts and acids under `key`
-        (MASH_ADDITIONS_KEY or SPARGE_ADDITIONS_KEY), in recipe order, each by its label; None when it has none. The
-        rest of its additions there - rice hulls, a fining - are left out (reminded)."""
+    def _additions_labels(self, key):
+        """['5.00 g Gypsum', '3.00 g Calcium Chloride']: the loaded recipe's water salts and acids under `key`
+        (MASH_ADDITIONS_KEY or SPARGE_ADDITIONS_KEY), in recipe order, each by its label. The rest of its additions
+        there - rice hulls, a fining - are left out (reminded)."""
         basic = self.basic_data if isinstance(self.basic_data, dict) else {}
         items = basic.get(key)
         labels = []
@@ -2454,25 +2454,35 @@ class StepController(PumpStarts):
             label = str(item.get("label") or item.get("name") or "").strip()
             if label:
                 labels.append(label)
-        return ", ".join(labels) or None
+        return labels
+
+    def _additions_words(self, key):
+        """'5.00 g Gypsum, 3.00 g Calcium Chloride': the loaded recipe's water salts and acids under `key`
+        (MASH_ADDITIONS_KEY or SPARGE_ADDITIONS_KEY), in recipe order, each by its label; None when it has none. The
+        rest of its additions there - rice hulls, a fining - are left out (reminded)."""
+        return ", ".join(self._additions_labels(key)) or None
+
+    def dough_in_additions(self, step_id):
+        """The loaded recipe's water salts and acids for the mash, as a list of labels, when `step_id` is the
+        dough-in's MashInStep (the first that doesn't hold the strike water for the brewer, else the first), else []."""
+        mashins = [s for s in getattr(self, "profile", None) or [] if s.type == "MashInStep"]
+        first = next((s for s in mashins if not self.holds_water_for_brewer(s)), mashins[0] if mashins else None)
+        if first is None or first.id != step_id:
+            return []
+        return self._additions_labels(self.MASH_ADDITIONS_KEY)
 
     def dough_in_words(self, step_id, again=False):
-        """What the question for the malt adds for the loaded recipe's water salts and acids for the mash: "Add to the
-        mash: 5.00 g Gypsum, 3.00 g Calcium Chloride." - asked by the dough-in's MashInStep only: the first that
-        doesn't hold the strike water for the brewer (holds_water_for_brewer: one on the HLT), else the first, so a
-        recipe with a second never asks twice. None for any other step, or a recipe with none (MashInStep.
-        _ask_for_malt).
+        """What the question for the malt adds for the loaded recipe's water salts and acids for the mash when asked
+        again or with a custom Notification: "Add to the mash: 5.00 g Gypsum, 3.00 g Calcium Chloride." - asked by the
+        dough-in's MashInStep only (dough_in_additions). None for any other step, or a recipe with none.
 
         `again`: the step has asked for the malt before and asks again - started after a Stop, after a restart, or
         at a new strike temperature - when they may be in already: "If you haven't yet, add to the mash: ...", so
         nobody adds them twice."""
-        mashins = [s for s in getattr(self, "profile", None) or [] if s.type == "MashInStep"]
-        first = next((s for s in mashins if not self.holds_water_for_brewer(s)), mashins[0] if mashins else None)
-        if first is None or first.id != step_id:
+        labels = self.dough_in_additions(step_id)
+        if not labels:
             return None
-        words = self._additions_words(self.MASH_ADDITIONS_KEY)
-        if not words:
-            return None
+        words = ", ".join(labels)
         return ("If you haven't yet, add to the mash: {}." if again else "Add to the mash: {}.").format(words)
 
     def _sparge_additions_at_runoff(self, step):

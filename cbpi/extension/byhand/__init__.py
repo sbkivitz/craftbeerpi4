@@ -51,12 +51,10 @@ MARGIN = {"F": 3.6, "C": 2.0}
 BOIL_POINT = {"F": 210.2, "C": 99.0}
 
 #: The alarms, one item a line, as the screens draw them as a list, each naming the kettle.
-PAST_TEXT = ("{name} is over its {target} target and still heating.\n"
-             "{name} is set to MANUAL with its element on, so nothing will stop it.\n"
-             "Turn the element off, or set {name} to AUTO to hold {target}.")
+PAST_TEXT = ("{name} is past its {target} target and still heating.\n"
+             "{name} is in MANUAL, so nothing stops it. Turn the element off, or set AUTO to hold {target}.")
 BOIL_TEXT = ("{name} is near the boil and still heating.\n"
-             "{name} is set to MANUAL with its element on, so nothing will stop it boiling.\n"
-             "Turn the element off.")
+             "{name} is in MANUAL, so nothing stops it boiling. Turn the element off.")
 
 # The target of a stretch with no element on by hand: never equal to one.
 _NONE = object()
