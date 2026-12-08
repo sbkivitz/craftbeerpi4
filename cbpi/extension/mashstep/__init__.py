@@ -442,18 +442,18 @@ class MashInStep(CBPiStep):
                   (self.MAX_STRIKE_ABS_C * 1.8 + 32) if fahrenheit else self.MAX_STRIKE_ABS_C)
         return round(max(rest, min(top, value)), 1)
 
-    def _has_separate_strike_step(self):
-        """Whether a separate strike water step on the HLT (BrewStart or an HLT MashIn) heats the strike water
-        before this dough-in MashInStep. When True, MashInStep must never fall back to the uncut Grain_Sensor
-        formula."""
+    def _separate_strike_step_id(self):
+        """ID of a separate strike water step on the HLT (BrewStart or an HLT MashIn) that heats the strike water
+        before this dough-in MashInStep, or None."""
         strike = getattr(self.cbpi, "strike", None)
         if strike is None:
-            return False
+            return None
         find = getattr(strike, "strike_step_for", None)
         if callable(find):
             try:
-                if find(self.id) is not None:
-                    return True
+                found = find(self.id)
+                if found is not None and found != self.id:
+                    return found
             except Exception as e:  # noqa: BLE001
                 logging.warning("MashIn: could not check strike step: %s", e)
         cut_fn = getattr(strike, "cut", None)
@@ -461,31 +461,68 @@ class MashInStep(CBPiStep):
             try:
                 cut = cut_fn()
                 if isinstance(cut, dict) and cut.get("step") not in (None, self.id):
-                    return True
+                    return cut.get("step")
             except Exception as e:  # noqa: BLE001
                 logging.warning("MashIn: could not check cut for separate strike step: %s", e)
-        return False
+        return None
 
-    def _strike_cut_ceiling(self):
-        """The strike cut's heat_to temperature for this brew when a separate strike water step heated the HLT under
-        a cut, or None. A HERMS cannot cool the HLT, so MashIn must never ask for water hotter than the cut strike
-        water just moved out of the HLT."""
-        strike = getattr(self.cbpi, "strike", None)
-        cut_fn = getattr(strike, "cut", None)
-        if not callable(cut_fn):
-            return None
+    def _has_separate_strike_step(self):
+        """Whether a separate strike water step on the HLT (BrewStart or an HLT MashIn) heats the strike water
+        before this dough-in MashInStep. When True, MashInStep must never fall back to the uncut Grain_Sensor
+        formula."""
+        return self._separate_strike_step_id() is not None
+
+    def _strike_step_heated_water(self):
+        """Whether a separate strike water step on the HLT already completed and heated the strike water for this
+        brew, so MashIn should enter the wait for malt directly instead of reheating through the HERMS coil.
+
+        Returns False when there is no separate strike step, when that step has not finished (status != DONE), or
+        when it was skipped completely cold (no heating/asked mark and Mash Tun sensor still cold, more than
+        15 F / 8 C below rest_temp or unreadable) so MashIn never asks to add malt to cold water."""
+        strike_id = self._separate_strike_step_id()
+        if not strike_id:
+            return False
+        stepper = getattr(self.cbpi, "step", None)
+        find = getattr(stepper, "find_by_id", None)
+        if not callable(find):
+            return False
         try:
-            cut = cut_fn()
+            strike_step = find(strike_id)
         except Exception as e:  # noqa: BLE001
-            logging.warning("MashIn: could not read strike cut ceiling: %s", e)
-            return None
-        if not isinstance(cut, dict) or cut.get("step") in (None, self.id):
-            return None
-        try:
-            value = float(cut.get("heat_to"))
-        except (TypeError, ValueError):
-            return None
-        return round(value, 1) if math.isfinite(value) else None
+            logging.warning("MashIn: could not find strike step %s: %s", strike_id, e)
+            return False
+        if strike_step is None or getattr(strike_step, "status", None) != StepState.DONE:
+            return False
+        props = getattr(strike_step, "props", None)
+        instance = getattr(strike_step, "instance", None)
+        if props is not None:
+            heated_keys = (
+                getattr(type(instance), "HEATING_PROP", None) or "_brewstart_heating",
+                getattr(type(instance), "ASKED_PROP", None) or "_brewstart_asked",
+                "_heating",
+                "_asked",
+                self.WAITING_FOR_MALT_PROP,
+                self.MALT_ASKED_PROP,
+            )
+            for key in heated_keys:
+                try:
+                    if props.get(key):
+                        return True
+                except Exception:  # noqa: BLE001
+                    pass
+        sensor_id = self.props.get("Sensor", None)
+        if sensor_id:
+            try:
+                reading = self.get_sensor_value(sensor_id).get("value")
+                value = float(reading)
+            except Exception:  # noqa: BLE001
+                value = float("nan")
+            if math.isfinite(value):
+                fahrenheit = self.get_config_value("TEMP_UNIT", "C") != "C"
+                cold_margin = 15.0 if fahrenheit else 8.0
+                if value >= self.rest_temp - cold_margin:
+                    return True
+        return False
 
     def _preheat(self):
         """The pre-heat for this step from the strike water helper (StrikeController.preheat_for), within MashIn's
@@ -608,33 +645,37 @@ class MashInStep(CBPiStep):
         if self._waiting_for_malt:
             await self._resume_waiting_for_malt()
             return
-        # The recipe's dough-in MashIn heats the moved water to its pre-heat for the strike in use (BeerSmith's,
-        # less its allowance for warming the tun), ahead of its own Grain_Sensor strike, never added to it.
-        # Whenever a separate strike water step already heated the strike water on the HLT, MashIn must never
-        # exceed the strike cut's heat_to and must never fall back to the uncut Grain_Sensor formula.
-        preheat = self._preheat()
-        cut_ceiling = self._strike_cut_ceiling()
-        if preheat is not None and cut_ceiling is not None and preheat > cut_ceiling:
-            logging.info("MashIn: capping pre-heat %s to strike cut %s so the HLT is not heated past the cut",
-                         preheat, cut_ceiling)
-            preheat = self._limited(cut_ceiling)
-        self._preheating = preheat is not None
-        if preheat is not None:
-            self.strike_temp = preheat
-            logging.info("MashIn: heating the strike water to %s before the malt, for the strike in use", preheat)
+        # Once a separate strike water step on the HLT (BrewStart or an HLT MashIn) has heated and moved the strike
+        # water, MashIn does not reheat it through the HERMS coil: it enters the wait for malt directly with the
+        # wort pump held off, target at the rest, and lets the leftover strike-cut HLT water bring the mash up to
+        # rest once the brewer starts the wort pump in the first rest.
+        if self._strike_step_heated_water():
+            logging.info("MashIn: strike water already heated by a separate strike water step; skipping coil "
+                         "reheat and asking for malt at %s", self.rest_temp)
+            again = bool(self.props.get(self.MALT_ASKED_PROP))
+            await self._enter_waiting_for_malt(again=again)
+            return
+        # If a separate strike water step exists but did not heat the water (for example, skipped completely cold),
+        # do not ask to add malt to cold water and never fall back to the uncut Grain_Sensor formula: heat to rest.
+        if self._has_separate_strike_step():
+            self._preheating = False
+            self.strike_temp = self.rest_temp
+            logging.info("MashIn: heating to the rest temperature %s (separate strike water step did not heat "
+                         "the water; skipping uncut Grain_Sensor fallback)", self.rest_temp)
         else:
-            cut = self._cut_heat_to()
-            if cut is not None:
-                self.strike_temp = cut
-                logging.info("MashIn: heating the strike water to %s, under its %s strike, so the water left in the "
-                             "HLT brings the mash up to its rest rather than past it", cut, self.rest_temp)
-            elif self._has_separate_strike_step():
-                self.strike_temp = self.rest_temp
-                logging.info("MashIn: heating to the rest temperature %s (separate strike water step on the HLT "
-                             "already heated the strike water; no pre-heat available, skipping uncut Grain_Sensor "
-                             "fallback)", self.rest_temp)
+            preheat = self._preheat()
+            self._preheating = preheat is not None
+            if preheat is not None:
+                self.strike_temp = preheat
+                logging.info("MashIn: heating the strike water to %s before the malt, for the strike in use", preheat)
             else:
-                self.strike_temp = self._strike_target(self.rest_temp)
+                cut = self._cut_heat_to()
+                if cut is not None:
+                    self.strike_temp = cut
+                    logging.info("MashIn: heating the strike water to %s, under its %s strike, so the water left in the "
+                                 "HLT brings the mash up to its rest rather than past it", cut, self.rest_temp)
+                else:
+                    self.strike_temp = self._strike_target(self.rest_temp)
         if self.kettle is not None:
             self.kettle.target_temp = self.strike_temp
         # Tell the kettle logic the tun holds only water.
@@ -666,18 +707,15 @@ class MashInStep(CBPiStep):
             )
         await self.push_update()
 
-    async def _resume_waiting_for_malt(self):
-        """Back to the wait for the malt, as the step was when it stopped.
-
-        The water had reached strike: the target is the rest temperature, the
-        tun is taken to hold grain, and the pump is held if the step holds it at
-        strike - handed to the kettle logic before it runs, because a logic
-        that has been stopped starts as a new instance, and one told afterwards
-        may already have switched the pump on. Then the prompt again: a restart,
-        or another page, may not have it. It asked for the malt when the wait
-        began, so the mash additions may be in already (_malt_question).
-        """
+    async def _enter_waiting_for_malt(self, again=False):
+        """Enter the wait for the malt cleanly: target at the rest temperature,
+        grain_present True, wort pump held off (when Stop_Pump_At_Strike != No,
+        handed to the kettle logic via preset before it starts and recorded with
+        StepController so the first rest asks for the wort pump), persisted so a
+        Stop/Start or restart resumes the wait, and ask for the malt."""
         self.strike_temp = self.rest_temp
+        self._preheating = False
+        self._reset_preheat_stall()
         if self.kettle is not None:
             self.kettle.target_temp = self.rest_temp
         hold = self.props.get("Stop_Pump_At_Strike", "Yes") != "No"
@@ -691,13 +729,29 @@ class MashInStep(CBPiStep):
             self._set_pump_hold(True)
         if self.AutoMode == True:
             await self.setAutoMode(True, preset=flags)
+        self._waiting_for_malt = True
+        self.props[self.MALT_ASKED_PROP] = True
+        await self.record(self.WAITING_FOR_MALT_PROP, True)
         self.summary = ""
         if self.cbpi.kettle is not None and self.timer is None:
             self.timer = Timer(
                 1, on_update=self.on_timer_update, on_done=self.on_timer_done
             )
         await self.push_update()
-        self._ask_for_malt(again=True)
+        self._ask_for_malt(again=again)
+
+    async def _resume_waiting_for_malt(self):
+        """Back to the wait for the malt, as the step was when it stopped.
+
+        The water had reached strike: the target is the rest temperature, the
+        tun is taken to hold grain, and the pump is held if the step holds it at
+        strike - handed to the kettle logic before it runs, because a logic
+        that has been stopped starts as a new instance, and one told afterwards
+        may already have switched the pump on. Then the prompt again: a restart,
+        or another page, may not have it. It asked for the malt when the wait
+        began, so the mash additions may be in already (_malt_question).
+        """
+        await self._enter_waiting_for_malt(again=True)
 
     def _float_prop(self, name, default):
         """A numeric property, without truncating the fraction away.

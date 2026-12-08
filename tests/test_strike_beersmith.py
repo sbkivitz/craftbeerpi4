@@ -1058,9 +1058,86 @@ def test_mashin_with_separate_strike_step_never_falls_back_to_uncut_grain_sensor
     assert with_bs.kettle.target_temp == 152 and with_bs.strike_temp == 152 and not with_bs.notes
 
 
-def test_mashin_preheat_never_exceeds_strike_cut_heat_to():
-    step = mashin(MASHIN, preheat=163.5)
-    step.cbpi.strike.cut = mock.Mock(return_value={"step": "bs", "heat_to": 161.3})
+def test_mashin_after_brewstart_heated_skips_coil_reheat_and_asks_for_malt():
+    own = dict(MASHIN, Grain_Kg=9.07184, Mash_Water=30.2833, Grain_Sensor="room")
+    step = mashin(own, preheat=159.3, grain_temp=68.0)
+    step.cbpi.kettle.find_by_id("mt").agitator = "wort-pump"
+    stopped_pumps = []
+    bs_step = Step("bs", "Heat strike water", type="BrewStart", status=StepState.DONE,
+                   props=Props({"_brewstart_heating": True, "_brewstart_asked": True}))
+    step.cbpi.step = types.SimpleNamespace(
+        save=mock.AsyncMock(),
+        find_by_id=lambda sid: bs_step if sid == "bs" else None,
+        pump_stopped=lambda pid: stopped_pumps.append(pid),
+        pump_role=lambda pid: "wort" if pid == "wort-pump" else None,
+    )
+    step.cbpi.strike = types.SimpleNamespace(
+        preheat_for=mock.Mock(return_value=159.3),
+        strike_step_for=mock.Mock(return_value="bs"),
+        cut=mock.Mock(return_value={"step": "bs", "heat_to": 161.3}),
+    )
     asyncio.run(step.on_start())
-    assert step.kettle.target_temp == 161.3 and step.strike_temp == 161.3
+    assert step.kettle.target_temp == 152 and step.strike_temp == 152
+    assert step._preheating is False and step._waiting_for_malt is True
+    assert step.props.get(MashInStep.WAITING_FOR_MALT_PROP) is True
+    assert step.props.get(MashInStep.MALT_ASKED_PROP) is True
+    step.setAutoMode.assert_awaited_once_with(True, preset={"grain_present": True, "pump_hold": True})
+    assert stopped_pumps == ["wort-pump"]
+    assert any("malt" in n.lower() for n in step.notes)
+
+
+def test_mashin_after_hlt_mashin_heated_skips_coil_reheat_and_asks_for_malt():
+    step = mashin(MASHIN, preheat=155.8, grain_temp=68.0)
+    hlt_step = Step("hlt9b", "HLT: hold for the strike water", type="MashInStep", status=StepState.DONE,
+                    props=Props({"_waiting_for_malt": True, "_malt_asked": True}))
+    step.cbpi.step = types.SimpleNamespace(
+        save=mock.AsyncMock(),
+        find_by_id=lambda sid: hlt_step if sid == "hlt9b" else None,
+    )
+    step.cbpi.strike = types.SimpleNamespace(
+        preheat_for=mock.Mock(return_value=155.8),
+        strike_step_for=mock.Mock(return_value="hlt9b"),
+    )
+    asyncio.run(step.on_start())
+    assert step.kettle.target_temp == 152 and step._waiting_for_malt is True
+    step.setAutoMode.assert_awaited_once_with(True, preset={"grain_present": True, "pump_hold": True})
+    assert any("malt" in n.lower() for n in step.notes)
+
+
+def test_mashin_after_brewstart_skipped_cold_heats_to_rest_not_malt_and_not_uncut():
+    own = dict(MASHIN, Grain_Kg=9.07184, Mash_Water=30.2833, Grain_Sensor="room")
+    step = mashin(own, preheat=163.5, grain_temp=68.0)
+    bs_step = Step("bs", "Heat strike water", type="BrewStart", status=StepState.DONE, props=Props({}))
+    step.cbpi.step = types.SimpleNamespace(
+        save=mock.AsyncMock(),
+        find_by_id=lambda sid: bs_step if sid == "bs" else None,
+    )
+    step.cbpi.strike = types.SimpleNamespace(
+        preheat_for=mock.Mock(return_value=163.5),
+        strike_step_for=mock.Mock(return_value="bs"),
+        cut=mock.Mock(return_value={"step": "bs", "heat_to": 161.3}),
+    )
+    asyncio.run(step.on_start())
+    # Skipped cold: must NOT ask to dump malt into 68 F water, and must heat to 152 F rest (never uncut 162.2 F)
+    assert step._waiting_for_malt is False
+    assert step.kettle.target_temp == 152 and step.strike_temp == 152
+    assert step._preheating is False and not step.notes
+    step.setAutoMode.assert_awaited_once_with(True)
+
+
+def test_mashin_after_brewstart_skipped_with_warm_tun_asks_for_malt():
+    step = mashin(MASHIN, preheat=155.8, grain_temp=148.0)
+    bs_step = Step("bs", "Heat strike water", type="BrewStart", status=StepState.DONE, props=Props({}))
+    step.cbpi.step = types.SimpleNamespace(
+        save=mock.AsyncMock(),
+        find_by_id=lambda sid: bs_step if sid == "bs" else None,
+    )
+    step.cbpi.strike = types.SimpleNamespace(
+        preheat_for=mock.Mock(return_value=155.8),
+        strike_step_for=mock.Mock(return_value="bs"),
+    )
+    asyncio.run(step.on_start())
+    assert step._waiting_for_malt is True and step.kettle.target_temp == 152
+    assert any("malt" in n.lower() for n in step.notes)
+
 
