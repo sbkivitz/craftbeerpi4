@@ -444,6 +444,8 @@ class CraftBeerPi:
         strike_water_step.fix_book(self)
         # Once, on any brewery, with its own record: the book's BrewStarts with no time, and MashIn's old malt words.
         strike_water_step.fix_book_start_now(self)
+        # Once, on any brewery: merge-only backfill of missing rest_c and equip_adjust from sidecar BeerXML files.
+        strike_water_step.fix_book_mash_numbers(self)
         await self.call_initializer(self.app)
         await self.dashboard.init()
 

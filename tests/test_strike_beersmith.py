@@ -946,3 +946,121 @@ def test_a_case_whose_herms_cant_bring_the_water_up_to_the_rest_goes_over_nothin
     assert judge.allowance(weak) == 0.0
     run, score = judge.run(157.7, weak)
     assert run is not None and score == run.peak_f
+
+
+# --------------------------------------------------------------------------------- merge-only XML backfill & MashIn guard
+
+def test_backfill_basic_mash_numbers_merges_only_missing_keys_from_sidecar_xml(tmp_path):
+    from cbpi.controller import strike_water_step
+
+    recipes_dir = tmp_path / "recipes"
+    recipes_dir.mkdir()
+    xml_bytes = (
+        b'<?xml version="1.0" encoding="UTF-8"?>\n<RECIPES>\n'
+        + ET.tostring(beerxml(infuse_temp="157.7 F", step_temp="66.6666667", adjust="TRUE"), encoding="utf-8")
+        + b"\n</RECIPES>\n"
+    )
+    (recipes_dir / "rec1.xml").write_bytes(xml_bytes)
+
+    cbpi = types.SimpleNamespace(
+        config_folder=types.SimpleNamespace(get_file_path=lambda rel="": str(tmp_path / rel) if rel else str(tmp_path)),
+        upload=UploadController.__new__(UploadController),
+    )
+
+    # Edited 8.0 gal mash water (30.2833 L), missing rest_c and equip_adjust
+    edited_l = round(8.0 * 3.785411784, 6)
+    legacy = {k: v for k, v in V6C.items() if k not in ("rest_c", "equip_adjust")}
+    legacy.update(infuse_l=edited_l, typed=["water"], beersmith={"infuse_l": V6C["infuse_l"]})
+    basic = {
+        "name": "Craftbeerpi Test Recipe v6c",
+        "source_xml": "recipes/rec1.xml",
+        "source_xml_recipe": "Craftbeerpi Test Recipe v6c",
+        "mash_numbers": legacy,
+    }
+
+    added = strike_water_step.backfill_basic_mash_numbers(cbpi, basic)
+    assert set(added) == {"rest_c", "equip_adjust"}
+    assert basic["mash_numbers"]["rest_c"] == pytest.approx(66.6667, abs=1e-4)
+    assert basic["mash_numbers"]["equip_adjust"] is True
+    # Brewer edits are never overwritten
+    assert basic["mash_numbers"]["infuse_l"] == edited_l
+    assert basic["mash_numbers"]["typed"] == ["water"]
+    assert basic["mash_numbers"]["beersmith"] == {"infuse_l": V6C["infuse_l"]}
+    # Idempotent: calling again adds nothing and does not overwrite an existing rest_c
+    basic["mash_numbers"]["rest_c"] = 65.0
+    assert strike_water_step.backfill_basic_mash_numbers(cbpi, basic) == []
+    assert basic["mash_numbers"]["rest_c"] == 65.0
+
+
+def test_fix_book_mash_numbers_runs_once_and_backs_up_only_when_changed(tmp_path):
+    from cbpi.controller import strike_water_step
+
+    recipes_dir = tmp_path / "recipes"
+    recipes_dir.mkdir()
+    xml_bytes = (
+        b'<?xml version="1.0" encoding="UTF-8"?>\n<RECIPES>\n'
+        + ET.tostring(beerxml(infuse_temp="157.7 F", step_temp="66.6666667", adjust="TRUE"), encoding="utf-8")
+        + b"\n</RECIPES>\n"
+    )
+    (recipes_dir / "rec1.xml").write_bytes(xml_bytes)
+
+    edited_l = round(8.0 * 3.785411784, 6)
+    legacy = {k: v for k, v in V6C.items() if k not in ("rest_c", "equip_adjust")}
+    legacy.update(infuse_l=edited_l, typed=["water"], beersmith={"infuse_l": V6C["infuse_l"]})
+    entry = {
+        "basic": {
+            "name": "Craftbeerpi Test Recipe v6c",
+            "source_xml": "recipes/rec1.xml",
+            "source_xml_recipe": "Craftbeerpi Test Recipe v6c",
+            "mash_numbers": legacy,
+        },
+        "steps": [
+            {"name": "BrewStart", "type": "BrewStart", "status": "I", "props": {"Ready_Temp": 166.4, "Volume": 17.6}},
+        ],
+    }
+    (recipes_dir / "rec1.yaml").write_text(yaml.dump(entry, indent=4, sort_keys=True), encoding="utf-8")
+    # A second recipe with no sidecar XML is untouched
+    plain = {"basic": {"name": "Hand Recipe"}, "steps": []}
+    (recipes_dir / "plain.yaml").write_text(yaml.dump(plain, indent=4, sort_keys=True), encoding="utf-8")
+
+    cbpi = types.SimpleNamespace(
+        config_folder=types.SimpleNamespace(get_file_path=lambda rel="": str(tmp_path / rel) if rel else str(tmp_path)),
+        upload=UploadController.__new__(UploadController),
+    )
+
+    rec = strike_water_step.fix_book_mash_numbers(cbpi)
+    assert rec is not None and len(rec["updated"]) == 1 and rec["backup"] is not None
+    assert (tmp_path / rec["backup"]).is_dir()
+    saved = yaml.load((recipes_dir / "rec1.yaml").read_text(encoding="utf-8"), Loader=yaml.FullLoader)
+    assert saved["basic"]["mash_numbers"]["rest_c"] == pytest.approx(66.6667, abs=1e-4)
+    assert saved["basic"]["mash_numbers"]["equip_adjust"] is True
+    assert saved["basic"]["mash_numbers"]["infuse_l"] == edited_l
+    assert saved["steps"][0]["props"]["Ready_Temp"] == 166.4
+    # Second run is a no-op
+    assert strike_water_step.fix_book_mash_numbers(cbpi) is None
+
+
+def test_mashin_with_separate_strike_step_never_falls_back_to_uncut_grain_sensor():
+    own = dict(MASHIN, Grain_Kg=9.07184, Mash_Water=30.2833, Grain_Sensor="room")
+    # Standalone MashIn (no separate strike step): still uses Grain_Sensor strike formula
+    alone = mashin(own, grain_temp=72.0)
+    asyncio.run(alone.on_start())
+    assert alone.kettle.target_temp > 160.0 and alone.notes
+
+    # With a separate strike step (BrewStart on HLT) and no pre-heat: heats to rest_temp, NEVER uncut strike
+    with_bs = mashin(own, grain_temp=72.0)
+    with_bs.cbpi.strike = types.SimpleNamespace(
+        preheat_for=mock.Mock(return_value=None),
+        strike_step_for=mock.Mock(return_value="bs"),
+        cut=mock.Mock(return_value={"step": "bs", "heat_to": 161.3}),
+    )
+    asyncio.run(with_bs.on_start())
+    assert with_bs.kettle.target_temp == 152 and with_bs.strike_temp == 152 and not with_bs.notes
+
+
+def test_mashin_preheat_never_exceeds_strike_cut_heat_to():
+    step = mashin(MASHIN, preheat=163.5)
+    step.cbpi.strike.cut = mock.Mock(return_value={"step": "bs", "heat_to": 161.3})
+    asyncio.run(step.on_start())
+    assert step.kettle.target_temp == 161.3 and step.strike_temp == 161.3
+

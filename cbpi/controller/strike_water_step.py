@@ -74,6 +74,13 @@ RECORD_START_NOW = "recipe_book_start_now.json"
 RECORD_START_NOW_VERSION = 1
 #: The copy of the Recipe Book fix_book_start_now keeps beside it before changing it, named with the day.
 BACKUP_START_NOW = "recipes-before-{day}"
+#: In the config folder once fix_book_mash_numbers has run: when, the copy of the book it kept, and what it updated.
+RECORD_MASH_NUMBERS = "recipe_book_mash_numbers.json"
+RECORD_MASH_NUMBERS_VERSION = 1
+#: The copy of the Recipe Book fix_book_mash_numbers keeps beside it before changing it, named with the day.
+BACKUP_MASH_NUMBERS = "recipes-before-mash-numbers-{day}"
+#: Mash-number keys backfilled from a recipe's kept BeerXML sidecar when missing, without touching any existing value.
+BACKFILL_MASH_KEYS = ("rest_c", "equip_adjust")
 #: MashIn's question for the malt as imports wrote it before 4.7.7.post110, sentence by sentence. fix_book_start_now
 #: puts today's (MashInStep.MALT_WORDS, as an import writes it now) in their places, sentence for sentence, in a
 #: MashIn on the mash tun; any other words are left as they are (malt_words).
@@ -718,4 +725,130 @@ def fix_book_start_now(cbpi):
         return record
     except Exception as e:  # noqa: BLE001 - CraftBeerPi starts all the same; it is tried again at the next start
         logger.exception("Recipe Book: could not clear its BrewStarts' times: %s", e)
+        return None
+
+
+def _select_sidecar_recipe(root, basic):
+    """Find the matching RECIPE element inside a kept BeerXML sidecar for `basic`."""
+    from cbpi.api import beerxml
+
+    recipes = [root] if root.tag == "RECIPE" else root.findall("./RECIPE")
+    if not recipes:
+        return None
+    wanted = basic.get("source_xml_recipe")
+    if isinstance(wanted, str) and wanted.strip():
+        for recipe in recipes:
+            if recipe.findtext("NAME") == wanted:
+                return recipe
+        target_key = beerxml.name_key(wanted)
+        for recipe in recipes:
+            if beerxml.name_key(recipe.findtext("NAME")) == target_key:
+                return recipe
+        return None
+    name = basic.get("name")
+    if isinstance(name, str) and name.strip():
+        target_key = beerxml.name_key(name)
+        for recipe in recipes:
+            if beerxml.name_key(recipe.findtext("NAME")) == target_key:
+                return recipe
+    return recipes[0] if len(recipes) == 1 else None
+
+
+def backfill_basic_mash_numbers(cbpi, basic):
+    """Merge-only backfill of missing `rest_c` and `equip_adjust` into `basic["mash_numbers"]` from the recipe's
+    kept BeerXML sidecar (`basic["source_xml"]`).
+
+    Only runs when `mash_numbers` already has BeerSmith's `infuse_temp_c`, at least one of `BACKFILL_MASH_KEYS` is
+    absent or None, and `source_xml` resolves to an existing readable file inside the config folder. Never overwrites
+    any existing key or brewer edit (`infuse_l`, `grain_kg`, `typed`, `beersmith`, `Ready_Temp`, etc.).
+    Returns the list of keys added (empty when nothing changed). Never raises."""
+    if not isinstance(basic, dict):
+        return []
+    numbers = basic.get("mash_numbers")
+    if not isinstance(numbers, dict) or numbers.get("infuse_temp_c") is None:
+        return []
+    missing = [key for key in BACKFILL_MASH_KEYS if key not in numbers or numbers.get(key) is None]
+    if not missing:
+        return []
+    rel = basic.get("source_xml")
+    if not isinstance(rel, str) or not rel.strip():
+        return []
+    config_folder = getattr(cbpi, "config_folder", None)
+    if config_folder is None or not callable(getattr(config_folder, "get_file_path", None)):
+        return []
+    try:
+        from cbpi.controller.upload_controller import UploadController
+
+        root_dir = os.path.realpath(config_folder.get_file_path(""))
+        xml_path = os.path.realpath(os.path.join(root_dir, rel))
+        if os.path.commonpath([root_dir, xml_path]) != root_dir or not os.path.isfile(xml_path):
+            return []
+        if os.path.getsize(xml_path) > UploadController.KEPT_XML_MAX_BYTES:
+            return []
+        with open(xml_path, "rb") as fh:
+            content = fh.read()
+        root = UploadController._xml_root(content)
+        recipe = _select_sidecar_recipe(root, basic)
+        if recipe is None:
+            return []
+        upload = getattr(cbpi, "upload", None)
+        if upload is None or not callable(getattr(upload, "getMashNumbers", None)):
+            upload = UploadController.__new__(UploadController)
+        parsed = upload.getMashNumbers(recipe)
+        if not isinstance(parsed, dict):
+            return []
+        added = []
+        for key in missing:
+            if key in parsed and parsed[key] is not None:
+                numbers[key] = parsed[key]
+                added.append(key)
+        if added:
+            logger.info("Mash numbers backfilled (%s) for %s from %s",
+                        ", ".join(added), basic.get("name") or "(unnamed)", rel)
+        return added
+    except Exception as e:  # noqa: BLE001 - recipe loads or starts all the same
+        logger.warning("Could not backfill mash numbers for %s from %s: %s",
+                       basic.get("name") or "(unnamed)", rel, e)
+        return []
+
+
+def fix_book_mash_numbers(cbpi):
+    """Once, at startup: merge-only backfill of missing `rest_c` and `equip_adjust` into Recipe Book recipes that have
+    a kept BeerXML sidecar (`source_xml`) on disk.
+
+    Never overwrites existing values or brewer edits. Keeps a backup of the Recipe Book first only when at least one
+    recipe file changes; recipes without a sidecar XML are untouched. Records completion in `RECORD_MASH_NUMBERS`.
+    Returns the record dict, or None if already done or failed. Never raises."""
+    try:
+        record_path = cbpi.config_folder.get_file_path(RECORD_MASH_NUMBERS)
+        if os.path.exists(record_path):
+            return None
+        book, bad = _book(cbpi)
+        record = {"version": RECORD_MASH_NUMBERS_VERSION,
+                  "done_at": datetime.datetime.now().isoformat(timespec="seconds"), "backup": None,
+                  "updated": [], "unreadable": bad}
+        change = []
+        for file_id, entry, modified, path in book:
+            fixed = copy.deepcopy(entry)
+            added = backfill_basic_mash_numbers(cbpi, fixed.get("basic"))
+            if added:
+                change.append((modified, file_id, fixed, path, added))
+        if change:
+            record["backup"] = _backup(cbpi, BACKUP_MASH_NUMBERS)
+            logger.info("Recipe Book: copied to %s before backfilling mash numbers in %d recipe(s)",
+                        record["backup"], len(change))
+            for modified, file_id, fixed, path, added in sorted(change, key=lambda c: c[0]):
+                atomic_write_text(path, yaml.dump(fixed, indent=4, sort_keys=True))
+                try:
+                    os.utime(path, (modified + KEPT_LATER, modified + KEPT_LATER))
+                except OSError as e:
+                    logger.warning("Recipe Book: %s keeps today's time: %s", file_id, e)
+                name = (fixed.get("basic") or {}).get("name") if isinstance(fixed.get("basic"), dict) else None
+                record["updated"].append({"file": file_id, "name": name, "added": added})
+        atomic_write_text(record_path, json.dumps(record, indent=4, sort_keys=True))
+        logger.info("Recipe Book mash-numbers backfill checked once: %d recipe(s) updated, %d unreadable",
+                    len(record["updated"]), len(bad))
+        return record
+    except Exception as e:  # noqa: BLE001 - CraftBeerPi starts all the same; tried again at next start
+        logger.exception("Recipe Book: could not backfill mash numbers: %s", e)
         return None

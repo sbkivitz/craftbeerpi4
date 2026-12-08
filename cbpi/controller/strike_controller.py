@@ -1491,6 +1491,19 @@ class StrikeController:
             grain_check=self._grain_check_shown(look), cut=None if look.cut is None else dict(look.cut))
         return state
 
+    def strike_step_for(self, step_id):
+        """The id of the separate strike water step on the HLT (BrewStart or MashIn on the HLT) that heats the
+        strike water before `step_id` (the dough-in MashIn on the mash tun), or None when `step_id` is itself the
+        strike step or no separate strike water step exists. Never raises."""
+        try:
+            look = self._look()
+        except Exception as e:  # noqa: BLE001
+            logger.warning("Strike water: could not check strike step: %s", e)
+            return None
+        if look.mi is None or look.mi.id != step_id or look.si is None or look.si.id == step_id:
+            return None
+        return look.si.id
+
     def cut(self):
         """The state's cut for the recipe loaded now (_cut_found): how far under the strike in use the strike water
         is heated, and to what, or None. Never raises: for the strike water step (BrewStart, a MashIn on the HLT), which

@@ -864,6 +864,12 @@ class StepController(PumpStarts):
                 self.basic_data = data["basic"]
                 self.profile = data["steps"]
 
+            if strike_water_step.backfill_basic_mash_numbers(self.cbpi, self.basic_data):
+                try:
+                    atomic_write_json(self.path, dict(basic=self.basic_data, steps=self.profile), sort_keys=True)
+                except Exception as e:  # noqa: BLE001 - kept in memory either way
+                    logging.warning("Could not save backfilled mash numbers to step_data.json: %s", e)
+
             # Start step after start up
             self.profile = list(map(lambda item: self.create(item), self.profile))
             if startActive is True:
@@ -2334,6 +2340,7 @@ class StepController(PumpStarts):
             basic[self.LOADED_AT_KEY] = clock.now()
             if book_modified is not None:
                 basic[self.BOOK_MODIFIED_KEY] = book_modified
+        strike_water_step.backfill_basic_mash_numbers(self.cbpi, basic)
         # In one write: a recipe from the book replaces the whole profile,
         # and a write broken part-way would leave an unreadable file, which
         # load() would then set aside for an empty profile.

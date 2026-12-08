@@ -442,6 +442,51 @@ class MashInStep(CBPiStep):
                   (self.MAX_STRIKE_ABS_C * 1.8 + 32) if fahrenheit else self.MAX_STRIKE_ABS_C)
         return round(max(rest, min(top, value)), 1)
 
+    def _has_separate_strike_step(self):
+        """Whether a separate strike water step on the HLT (BrewStart or an HLT MashIn) heats the strike water
+        before this dough-in MashInStep. When True, MashInStep must never fall back to the uncut Grain_Sensor
+        formula."""
+        strike = getattr(self.cbpi, "strike", None)
+        if strike is None:
+            return False
+        find = getattr(strike, "strike_step_for", None)
+        if callable(find):
+            try:
+                if find(self.id) is not None:
+                    return True
+            except Exception as e:  # noqa: BLE001
+                logging.warning("MashIn: could not check strike step: %s", e)
+        cut_fn = getattr(strike, "cut", None)
+        if callable(cut_fn):
+            try:
+                cut = cut_fn()
+                if isinstance(cut, dict) and cut.get("step") not in (None, self.id):
+                    return True
+            except Exception as e:  # noqa: BLE001
+                logging.warning("MashIn: could not check cut for separate strike step: %s", e)
+        return False
+
+    def _strike_cut_ceiling(self):
+        """The strike cut's heat_to temperature for this brew when a separate strike water step heated the HLT under
+        a cut, or None. A HERMS cannot cool the HLT, so MashIn must never ask for water hotter than the cut strike
+        water just moved out of the HLT."""
+        strike = getattr(self.cbpi, "strike", None)
+        cut_fn = getattr(strike, "cut", None)
+        if not callable(cut_fn):
+            return None
+        try:
+            cut = cut_fn()
+        except Exception as e:  # noqa: BLE001
+            logging.warning("MashIn: could not read strike cut ceiling: %s", e)
+            return None
+        if not isinstance(cut, dict) or cut.get("step") in (None, self.id):
+            return None
+        try:
+            value = float(cut.get("heat_to"))
+        except (TypeError, ValueError):
+            return None
+        return round(value, 1) if math.isfinite(value) else None
+
     def _preheat(self):
         """The pre-heat for this step from the strike water helper (StrikeController.preheat_for), within MashIn's
         limits, or None: it isn't the recipe's dough-in MashIn on the mash tun, or the figures give none."""
@@ -565,18 +610,31 @@ class MashInStep(CBPiStep):
             return
         # The recipe's dough-in MashIn heats the moved water to its pre-heat for the strike in use (BeerSmith's,
         # less its allowance for warming the tun), ahead of its own Grain_Sensor strike, never added to it.
+        # Whenever a separate strike water step already heated the strike water on the HLT, MashIn must never
+        # exceed the strike cut's heat_to and must never fall back to the uncut Grain_Sensor formula.
         preheat = self._preheat()
+        cut_ceiling = self._strike_cut_ceiling()
+        if preheat is not None and cut_ceiling is not None and preheat > cut_ceiling:
+            logging.info("MashIn: capping pre-heat %s to strike cut %s so the HLT is not heated past the cut",
+                         preheat, cut_ceiling)
+            preheat = self._limited(cut_ceiling)
         self._preheating = preheat is not None
         if preheat is not None:
             self.strike_temp = preheat
             logging.info("MashIn: heating the strike water to %s before the malt, for the strike in use", preheat)
         else:
-            self.strike_temp = self._strike_target(self.rest_temp)
             cut = self._cut_heat_to()
             if cut is not None:
                 self.strike_temp = cut
                 logging.info("MashIn: heating the strike water to %s, under its %s strike, so the water left in the "
                              "HLT brings the mash up to its rest rather than past it", cut, self.rest_temp)
+            elif self._has_separate_strike_step():
+                self.strike_temp = self.rest_temp
+                logging.info("MashIn: heating to the rest temperature %s (separate strike water step on the HLT "
+                             "already heated the strike water; no pre-heat available, skipping uncut Grain_Sensor "
+                             "fallback)", self.rest_temp)
+            else:
+                self.strike_temp = self._strike_target(self.rest_temp)
         if self.kettle is not None:
             self.kettle.target_temp = self.strike_temp
         # Tell the kettle logic the tun holds only water.
