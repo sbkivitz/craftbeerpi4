@@ -97,14 +97,94 @@ class CBPiKettleLogic(CBPiBase, metaclass=ABCMeta):
         pass
 
     async def _run(self):
-
+        crashed = None
         try:
             await self.on_start()
             self.cancel_reason = await self.run()
-        except asyncio.CancelledError as e:
+        except asyncio.CancelledError:
             pass
+        except Exception as e:  # noqa: BLE001
+            crashed = e
+            logging.getLogger(type(self).__name__).exception(
+                "Kettle logic %s crashed: %s", self.id, e
+            )
         finally:
-            await self.on_stop()
+            self.running = False
+            self.state = False
+            try:
+                await self.on_stop()
+            except Exception as e:  # noqa: BLE001
+                logging.getLogger(type(self).__name__).exception(
+                    "Kettle logic %s on_stop failed: %s", self.id, e
+                )
+            if crashed is not None:
+                await self._after_crash(crashed)
+
+    def _withdraw_pump_ask(self, kettle=None):
+        """Take down any pending prompt asking the brewer to start this kettle's pump."""
+        withdraw = getattr(getattr(self.cbpi, "step", None), "withdraw_pump_ask", None)
+        if kettle is None:
+            try:
+                kettle = self.cbpi.kettle.find_by_id(self.id)
+            except Exception:  # noqa: BLE001
+                kettle = None
+        if callable(withdraw) and getattr(kettle, "agitator", None):
+            try:
+                withdraw(kettle.agitator)
+            except Exception as e:  # noqa: BLE001
+                logging.getLogger(type(self).__name__).warning(
+                    "Kettle logic %s could not withdraw pump ask: %s", self.id, e
+                )
+
+    async def _after_crash(self, error):
+        """De-energize the kettle, drop AUTO, and alert the brewer after an unhandled error."""
+        log = logging.getLogger(type(self).__name__)
+        kettle = None
+        try:
+            kettle = self.cbpi.kettle.find_by_id(self.id)
+        except Exception as e:  # noqa: BLE001
+            log.warning("Kettle logic %s could not look up kettle after crash: %s", self.id, e)
+
+        heater = getattr(kettle, "heater", None)
+        if heater:
+            try:
+                await self.actor_off(heater)
+            except Exception as e:  # noqa: BLE001
+                log.error(
+                    "Kettle logic %s could not switch heater %s off after crash: %s",
+                    self.id, heater, e,
+                )
+
+        self._withdraw_pump_ask(kettle)
+
+        kettle_name = getattr(kettle, "name", None) or self.id
+        try:
+            from cbpi.api.dataclasses import NotificationType
+
+            self.cbpi.notify(
+                "{} AUTO stopped".format(kettle_name),
+                "{} control logic crashed ({}: {}). AUTO was stopped and the heater was switched off.".format(
+                    kettle_name, type(error).__name__, error
+                ),
+                NotificationType.ERROR,
+            )
+        except Exception as e:  # noqa: BLE001
+            log.warning("Kettle logic %s could not notify after crash: %s", self.id, e)
+
+        kettle_ctrl = getattr(self.cbpi, "kettle", None)
+        if kettle_ctrl is not None:
+            log_auto = getattr(kettle_ctrl, "_log_auto", None)
+            if callable(log_auto):
+                try:
+                    log_auto(self.id)
+                except Exception as e:  # noqa: BLE001
+                    log.warning("Kettle logic %s could not log AUTO off after crash: %s", self.id, e)
+            push = getattr(kettle_ctrl, "push_udpate", None)
+            if callable(push):
+                try:
+                    await push()
+                except Exception as e:  # noqa: BLE001
+                    log.warning("Kettle logic %s could not push update after crash: %s", self.id, e)
 
     def get_state(self):
         return dict(running=self.state)
@@ -159,16 +239,34 @@ class CBPiKettleLogic(CBPiBase, metaclass=ABCMeta):
         self.state = True
 
     async def stop(self):
-
-        self.task.cancel()
-        await self.task
+        self.running = False
+        task = getattr(self, "task", None)
+        crashed = False
+        if task is not None:
+            if not task.done():
+                task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+            except Exception as e:  # noqa: BLE001
+                crashed = True
+                logging.getLogger(type(self).__name__).error(
+                    "Kettle logic %s failed before stop: %s", self.id, e
+                )
         self.state = False
-        # Nothing here wants its kettle's pump any more: a prompt asking for it comes down.
-        withdraw = getattr(getattr(self.cbpi, "step", None), "withdraw_pump_ask", None)
         kettle = None
         try:
             kettle = self.cbpi.kettle.find_by_id(self.id)
         except Exception:  # noqa: BLE001
             kettle = None
-        if callable(withdraw) and getattr(kettle, "agitator", None):
-            withdraw(kettle.agitator)
+        if crashed and getattr(kettle, "heater", None):
+            try:
+                await self.actor_off(kettle.heater)
+            except Exception as e:  # noqa: BLE001
+                logging.getLogger(type(self).__name__).error(
+                    "Kettle logic %s could not switch heater %s off during stop: %s",
+                    self.id, kettle.heater, e,
+                )
+        # Nothing here wants its kettle's pump any more: a prompt asking for it comes down.
+        self._withdraw_pump_ask(kettle)
