@@ -132,7 +132,9 @@ before AUTO reads it at the tun's outlet. It takes about half an hour.
 | Boil Kettle | BoilPower | `BK` | `BK_HEAT` | none |
 
 The HLT and the mash tun share the HLT element. Never run both kettles' AUTO at once: they
-would fight over the element every second.
+would fight over the element every second. From cbpi4 4.7.7.post114 (rig update rev 73),
+starting HLT AUTO or Mash Tun AUTO automatically stops any other running kettle sharing
+the element first, with a notice naming both vessels.
 
 Each kettle's settings, as the rig held them on 22 Nov 2026 (its own settings-file export,
 saved in `cbpi-rig-comms`, `rig/2026-11-22.md`), with the change rig update rev 73 makes:
@@ -171,6 +173,11 @@ saved in `cbpi-rig-comms`, `rig/2026-11-22.md`), with the change rig update rev 
   where that is more), so the mash may go up to 2 °F over. The owner allowed it. The
   mash-out is a step at 165 °F or more named for a mash out, or the last step that heats the
   mash tun. Nothing to set.
+  From PIDHerms 0.0.9.post19 to post22 (rig update rev 73), whenever the wort pump is
+  stopped after the strike water is in (such as during dough-in or after MashIn NEXT),
+  PID_HERMS holds the HLT warm instead of letting it cool at 0% power, strictly capped at
+  the mash target once grain is in so static wort in the coil is not overheated and the
+  mash does not overshoot when the pump starts.
 - **Boil Kettle, BoilPower:** Boil_Threshold 210, Boil_Power 53, Max_Output 100, P, I
   and D empty (BoilPower then uses 14, 0.03 and 900), SampleTime 2.
 
@@ -211,9 +218,9 @@ the others as below.
 
 ```text
 RECOMMENDED VERSIONS rig-update.html rev 73
-cbpi4==4.7.7.post112
-cbpi4gui==0.5.1a3.post99
-cbpi4-PIDHerms==0.0.9.post18
+cbpi4==4.7.7.post116
+cbpi4gui==0.5.1a3.post101
+cbpi4-PIDHerms==0.0.9.post22
 cbpi4-boilpower==0.0.3.post15
 cbpi4-PIDBoil==0.0.9.post5
 cbpi4-PID_AutoTune==0.1.1.post6
@@ -329,14 +336,14 @@ Pi**, where a ready-built package might make them unnecessary. They do no harm.
 1. Install the server:
 
    ```bash
-   pipx install git+https://github.com/sbkivitz/craftbeerpi4.git@cf55da9183f0be02cbce2595ddee89c5f2d8cc26
+   pipx install git+https://github.com/sbkivitz/craftbeerpi4.git@3b71edfc523584c06d78fa36c8e7aa143abc829c
    ```
 
 2. Install each plugin into the same environment:
 
    ```bash
-   pipx inject cbpi4 --force git+https://github.com/sbkivitz/craftbeerpi4-ui.git@959d73d621e80e51fdf1eb973fdfd32a6a8036db
-   pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PIDHerms.git@462dd40712565e8f641c86cd28a42961012be4e8
+   pipx inject cbpi4 --force git+https://github.com/sbkivitz/craftbeerpi4-ui.git@acc64c5cbb9b68351249f4ec3ab06ecfdde0a6c2
+   pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PIDHerms.git@b1779bea5996d9bf79c829b354e35847b1fec907
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-boilpower.git@24abf518a138e15f24f942a99f92e0d752705bba
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PIDBoil.git@b15f07ffea65d9932f7e59da9644e9e5b9f3d5da
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PID_AutoTune.git@75dae0bcecb9e9a9264adf765718bf3cac232f61
@@ -363,8 +370,8 @@ Pi**, where a ready-built package might make them unnecessary. They do no harm.
    echo "$CBPI_PY"
    ```
 
-   Then paste the block from step 5 of the rig update page. On a version 4.7.7.post112
-   install it prints fifty-two lines ending `True`, then `loaded from`.
+   Then paste the block from step 5 of the rig update page. On a version 4.7.7.post116
+   install it prints fifty-five lines ending `True`, then `loaded from`.
 
 **Tested on Linux** on 23 Nov 2026 with rev 69's branches: the install and all six
 injects worked, `pipx list` showed exactly rev 69's versions, and step 5's check printed
