@@ -208,21 +208,20 @@ From the Settings page. Checked on the rig on 22 Nov unless marked.
 `SIM_TIME_SCALE` must not exist on the rig. Only the simulator plugin adds it, and it
 speeds up every timer. Never copy a settings folder from the workstation to the Pi.
 
-## 2. What the rig is to run: rig update rev 73
+## 2. What the rig is to run: rig update rev 74
 
-These are the versions rig update rev 73 recommends, built on 4 Dec 2026. It goes to the
-rig side only once the owner approves it; until it is installed the rig runs rev 72's
-versions, installed on 26 Nov 2026: cbpi4 4.7.7.post95, the web interface 0.5.1a3.post81,
-cbpi4-PIDHerms 0.0.9.post12, cbpi4_BrewStart 1.3.0.post11 and cbpi4-BrewScribe 0.1.0.dev61,
-the others as below.
+These are the versions rig update rev 74 recommends, built on 10 Dec 2026. Until it is
+installed the rig runs rev 72's versions, installed on 26 Nov 2026: cbpi4 4.7.7.post95,
+the web interface 0.5.1a3.post81, cbpi4-PIDHerms 0.0.9.post12, cbpi4_BrewStart
+1.3.0.post11 and cbpi4-BrewScribe 0.1.0.dev61, the others as below.
 
 ```text
-RECOMMENDED VERSIONS rig-update.html rev 73
-cbpi4==4.7.7.post116
-cbpi4gui==0.5.1a3.post101
+RECOMMENDED VERSIONS rig-update.html rev 74
+cbpi4==4.7.7.post118
+cbpi4gui==0.5.1a3.post102
 cbpi4-PIDHerms==0.0.9.post22
 cbpi4-boilpower==0.0.3.post15
-cbpi4-PIDBoil==0.0.9.post5
+cbpi4-PIDBoil==0.0.9.post6
 cbpi4-PID_AutoTune==0.1.1.post6
 cbpi4_BrewStart==1.3.0.post19
 cbpi4-PushOver==0.0.10.post6
@@ -336,22 +335,22 @@ Pi**, where a ready-built package might make them unnecessary. They do no harm.
 1. Install the server:
 
    ```bash
-   pipx install git+https://github.com/sbkivitz/craftbeerpi4.git@3b71edfc523584c06d78fa36c8e7aa143abc829c
+   pipx install git+https://github.com/sbkivitz/craftbeerpi4.git@8fa5968fb781383dc22f8dcc7da647e009486f1c
    ```
 
 2. Install each plugin into the same environment:
 
    ```bash
-   pipx inject cbpi4 --force git+https://github.com/sbkivitz/craftbeerpi4-ui.git@acc64c5cbb9b68351249f4ec3ab06ecfdde0a6c2
+   pipx inject cbpi4 --force git+https://github.com/sbkivitz/craftbeerpi4-ui.git@a5c52b0496d58d0ef2058e46ecd7c0e4dc6f1e5d
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PIDHerms.git@b1779bea5996d9bf79c829b354e35847b1fec907
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-boilpower.git@24abf518a138e15f24f942a99f92e0d752705bba
-   pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PIDBoil.git@b15f07ffea65d9932f7e59da9644e9e5b9f3d5da
+   pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PIDBoil.git@ec0c1257a9715fabaa32d8bc294c8be89cede797
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PID_AutoTune.git@75dae0bcecb9e9a9264adf765718bf3cac232f61
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4_BrewStart.git@38e7c0f40ebbe7863b4ffb62674d2ac2b4527e5b
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PushOver.git@a7bf772bb0b3b4c2fde36759a423162b9ef0ffe4
    ```
 
-   Each line names the commit that rig update rev 73's step 4 installs, on the branch in
+   Each line names the commit that rig update rev 74's step 4 installs, on the branch in
    part 2. A newer rig update page's step 4 replaces them.
 
 3. Check what went in:
