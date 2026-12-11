@@ -208,15 +208,15 @@ From the Settings page. Checked on the rig on 22 Nov unless marked.
 `SIM_TIME_SCALE` must not exist on the rig. Only the simulator plugin adds it, and it
 speeds up every timer. Never copy a settings folder from the workstation to the Pi.
 
-## 2. What the rig is to run: rig update rev 74
+## 2. What the rig is to run: rig update rev 75
 
-These are the versions rig update rev 74 recommends, built on 10 Dec 2026. Until it is
+These are the versions rig update rev 75 recommends, built on 10 Dec 2026. Until it is
 installed the rig runs rev 72's versions, installed on 26 Nov 2026: cbpi4 4.7.7.post95,
 the web interface 0.5.1a3.post81, cbpi4-PIDHerms 0.0.9.post12, cbpi4_BrewStart
 1.3.0.post11 and cbpi4-BrewScribe 0.1.0.dev61, the others as below.
 
 ```text
-RECOMMENDED VERSIONS rig-update.html rev 74
+RECOMMENDED VERSIONS rig-update.html rev 75
 cbpi4==4.7.7.post118
 cbpi4gui==0.5.1a3.post102
 cbpi4-PIDHerms==0.0.9.post22
@@ -225,7 +225,7 @@ cbpi4-PIDBoil==0.0.9.post6
 cbpi4-PID_AutoTune==0.1.1.post6
 cbpi4_BrewStart==1.3.0.post19
 cbpi4-PushOver==0.0.10.post6
-cbpi4-BrewScribe==0.1.0.dev68
+cbpi4-BrewScribe==0.1.0.dev70
 END RECOMMENDED VERSIONS
 ```
 
@@ -239,7 +239,7 @@ END RECOMMENDED VERSIONS
 | cbpi4-PID_AutoTune | Relay autotune (not used for the rig's gains) | `main` |
 | cbpi4_BrewStart | Heats water by a set time ("Ready by") | the branch ending `/wall-clock-and-i18n` |
 | cbpi4-PushOver | Phone alerts. Off until a topic is set, which is the owner's to do | `phone-alerts` |
-| cbpi4-BrewScribe | The brew-day log. Private repository | `main`, at its tag `v0.1.0.dev68` |
+| cbpi4-BrewScribe | The brew-day log. Public repository | `main`, at its tag `v0.1.0.dev70` |
 
 Each install line in part 4 names the commit on its branch that rev 73's step 4 installs, so
 what goes on the Pi is exactly what was tried on the simulators.
@@ -350,7 +350,7 @@ Pi**, where a ready-built package might make them unnecessary. They do no harm.
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PushOver.git@a7bf772bb0b3b4c2fde36759a423162b9ef0ffe4
    ```
 
-   Each line names the commit that rig update rev 74's step 4 installs, on the branch in
+   Each line names the commit that rig update rev 75's step 4 installs, on the branch in
    part 2. A newer rig update page's step 4 replaces them.
 
 3. Check what went in:
@@ -671,17 +671,17 @@ The install itself is one line, with the server stopped:
 
 ```bash
 sudo systemctl stop craftbeerpi
-pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-BrewScribe.git@v0.1.0.dev68
+pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-BrewScribe.git@v0.1.0.dev70
 sudo systemctl start craftbeerpi
 ```
 
 Then do step 11b's checks. BrewScribe's data is in `/home/pi/config/brewscribe`, which the
-backup in part 6 includes. Its database has been at version 5 since 0.1.0.dev60; 0.1.0.dev68
+backup in part 6 includes. Its database has been at version 5 since 0.1.0.dev60; 0.1.0.dev70
 leaves it there. A database from 0.1.0.dev48 or earlier moves to version 5 on the first
 start, and 0.1.0.dev48 can't read version 5: going back means restoring the backup of
 `/home/pi/config/brewscribe` that step 11b takes first.
 
-The line is rig update rev 73's step 11b's; the rig installed rev 72's, 0.1.0.dev61, on 26 Nov.
+The line is rig update rev 75's step 11b's; the rig installed rev 72's, 0.1.0.dev61, on 26 Nov.
 
 ## 9. Check the result
 
