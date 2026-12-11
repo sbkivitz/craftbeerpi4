@@ -510,7 +510,21 @@ class StepController(PumpStarts):
         except Exception as e:
             logging.warning("Could not ask about the interrupted step: %s", e)
 
-    def _ask_kept(self, kind, step, still_applies, title, message, type, action):
+    def _notify_meta(self, step_id=None, kind=None):
+        """Optional step_id/kind kwargs supported by cbpi.notify."""
+        meta = {}
+        try:
+            params = inspect.signature(self.cbpi.notify).parameters
+        except (TypeError, ValueError):
+            return meta
+        has_varkw = any(p.kind is p.VAR_KEYWORD for p in params.values())
+        if isinstance(step_id, str) and step_id.strip() and ("step_id" in params or has_varkw):
+            meta["step_id"] = step_id.strip()
+        if kind is not None and ("kind" in params or has_varkw):
+            meta["kind"] = kind
+        return meta
+
+    def _ask_kept(self, kind, step, still_applies, title, message, type, action, notify_kind=None):
         """Ask the brewer in a prompt kept until it is answered.
 
         Shown on every page, open now or opened later - the phone as well as
@@ -528,7 +542,11 @@ class StepController(PumpStarts):
         for earlier, (k, step_id, _) in list(prompts.items()):
             if k == kind and step_id == step.id:
                 self._retire_prompt(earlier)
-        notification_id = self.cbpi.notify(title, message, type, action=action, keep=True)
+        meta = self._notify_meta(step_id=getattr(step, "id", None), kind=notify_kind)
+        if meta:
+            notification_id = self.cbpi.notify(title, message, type, action=action, keep=True, **meta)
+        else:
+            notification_id = self.cbpi.notify(title, message, type, action=action, keep=True)
         if notification_id is not None:
             prompts[notification_id] = (kind, step.id, still_applies)
         return notification_id
@@ -2207,6 +2225,7 @@ class StepController(PumpStarts):
                     "reach it".format(hops or "the first-wort hops"),
                     NotificationType.WARNING,
                     action=[NotificationAction("Added")],
+                    notify_kind="first-wort",
                 )
                 return
         except Exception as e:  # noqa: BLE001 - a reminder never stops the brew

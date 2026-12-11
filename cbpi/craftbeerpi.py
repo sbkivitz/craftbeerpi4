@@ -354,11 +354,16 @@ class CraftBeerPi:
 
 
     def notify(self, title: str, message: str, type: NotificationType = NotificationType.INFO, action=[], keep=False,
-               kind=None):
+               kind=None, step_id=None):
         """Send a notification; see NotificationController.notify. Returns its id."""
-        if kind is None:
+        extra = {}
+        if kind is not None:
+            extra["kind"] = kind
+        if step_id is not None:
+            extra["step_id"] = step_id
+        if not extra:
             return self.notification.notify(title, message, type, action, keep=keep)
-        return self.notification.notify(title, message, type, action, keep=keep, kind=kind)
+        return self.notification.notify(title, message, type, action, keep=keep, **extra)
         
     def push_update(self, topic, data, retain=False) -> None:
 

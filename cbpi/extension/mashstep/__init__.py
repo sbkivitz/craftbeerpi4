@@ -64,15 +64,25 @@ def _completion_time(timer, source=None):
 )
 class NotificationStep(CBPiStep):
 
+    _WHIRLPOOL_HOPS_NAME = re.compile(r"\bwhirlpool\b.*\bhops?\b", re.IGNORECASE)
+
+    def _is_whirlpool_hops(self):
+        name = str(getattr(self, "name", "") or "")
+        return bool(self._WHIRLPOOL_HOPS_NAME.search(name)) and "cooldown" not in name.lower()
+
     async def NextStep(self, **kwargs):
         await self.next()
 
     async def on_timer_done(self, timer):
         self.summary = self.props.get("Notification", "")
+        meta = dict(**_step_id(self.cbpi, getattr(self, "id", None)))
+        if self._is_whirlpool_hops():
+            meta.update(_kind(self.cbpi, "whirlpool-hops"))
 
         if self.AutoNext == True:
             self.cbpi.notify(
-                self.name, self.props.get("Notification", ""), NotificationType.INFO
+                self.name, self.props.get("Notification", ""), NotificationType.INFO,
+                **meta,
             )
             await self.next()
         else:
@@ -85,6 +95,7 @@ class NotificationStep(CBPiStep):
                 NotificationType.INFO,
                 action=[NotificationAction("Next Step", self.NextStep)],
                 **_keep(self.cbpi),
+                **meta,
             ), "notification")
             await self.push_update()
 
@@ -279,6 +290,7 @@ class MashInStep(CBPiStep):
         _kept_for(self, self.cbpi.notify(
             self.name,
             self._malt_question(again),
+            **_step_id(self.cbpi, getattr(self, "id", None)),
             action=[NotificationAction("Next Step", self.NextStep)],
             **_keep(self.cbpi),
         ), "malt")
@@ -1317,6 +1329,7 @@ class SpargeStep(CBPiStep):
             self.name, text,
             action=[NotificationAction("Sparge started", self.SpargeStarted)],
             **_keep(self.cbpi),
+            **_step_id(self.cbpi, getattr(self, "id", None)),
         ), "sparge")
 
     def _hlt_pump_id(self):
@@ -1655,6 +1668,7 @@ class WhirlpoolStep(WaitStep):
                 self.cbpi, self.name, message, NotificationType.WARNING,
                 [NotificationAction("Heat and hold", self._accept),
                  NotificationAction("No", self._decline)],
+                step_id=getattr(self, "id", None),
             )
         except Exception as e:  # noqa: BLE001
             logging.warning("%s: could not ask about the cooled wort: %s", self.name, e)
@@ -1800,16 +1814,19 @@ class WhirlpoolStep(WaitStep):
             logging.debug("%s: could not take the question down: %s", self.name, e)
 
 
-def _notify_kept(cbpi, title, message, type, action):
+def _notify_kept(cbpi, title, message, type, action, step_id=None):
     """notify(..., keep=True) where CraftBeerPi can keep a prompt for every
     page; plain notify where it cannot. Returns the id, if any."""
     try:
         keeps = "keep" in inspect.signature(cbpi.notify).parameters
     except (TypeError, ValueError):
         keeps = False
+    extra = _step_id(cbpi, step_id)
+    if keeps and extra:
+        return cbpi.notify(title, message, type, action=action, keep=True, **extra)
     if keeps:
         return cbpi.notify(title, message, type, action=action, keep=True)
-    return cbpi.notify(title, message, type, action=action)
+    return cbpi.notify(title, message, type, action=action, **extra)
 
 
 def _keep(cbpi):
@@ -1826,9 +1843,26 @@ def _kind(cbpi, kind):
     """kind=`kind` for a prompt a page tells by it (NotificationController.notify), where CraftBeerPi sends one;
     nothing where it cannot."""
     try:
-        return {"kind": kind} if "kind" in inspect.signature(cbpi.notify).parameters else {}
+        params = inspect.signature(cbpi.notify).parameters
+        if "kind" in params or any(p.kind is p.VAR_KEYWORD for p in params.values()):
+            return {"kind": kind}
     except (TypeError, ValueError):
+        pass
+    return {}
+
+
+def _step_id(cbpi, step_id):
+    """step_id=`step_id` for a step's prompt (NotificationController.notify), where CraftBeerPi sends one;
+    nothing where it cannot or the step has no id."""
+    if not isinstance(step_id, str) or not step_id.strip():
         return {}
+    try:
+        params = inspect.signature(cbpi.notify).parameters
+        if "step_id" in params or any(p.kind is p.VAR_KEYWORD for p in params.values()):
+            return {"step_id": step_id.strip()}
+    except (TypeError, ValueError):
+        pass
+    return {}
 
 
 def _kept_for(step, notification_id, kind, while_paused=False):
@@ -2371,6 +2405,7 @@ class BoilStep(CBPiStep):
                 action=[NotificationAction("Wort transferred",
                                            self.confirm_transfer)],
                 **_keep(self.cbpi),
+                **_step_id(self.cbpi, getattr(self, "id", None)),
             ), "transfer")
         await self.push_update()
 
@@ -2424,6 +2459,7 @@ class BoilStep(CBPiStep):
                         action=[NotificationAction("Added")],
                         **_keep(self.cbpi),
                         **_kind(self.cbpi, "hop-%d" % number),
+                        **_step_id(self.cbpi, getattr(self, "id", None)),
                     ), "hop-%d" % number, while_paused=True)
                 else:
                     _kept_for(self, self.cbpi.notify(
@@ -2433,6 +2469,7 @@ class BoilStep(CBPiStep):
                         action=[NotificationAction("Added")],
                         **_keep(self.cbpi),
                         **_kind(self.cbpi, "hop-%d" % number),
+                        **_step_id(self.cbpi, getattr(self, "id", None)),
                     ), "hop-%d" % number, while_paused=True)
 
     async def on_stop(self):
@@ -2492,6 +2529,8 @@ class BoilStep(CBPiStep):
                     NotificationType.WARNING,
                     action=[NotificationAction("Added")],
                     **_keep(self.cbpi),
+                    **_kind(self.cbpi, "first-wort"),
+                    **_step_id(self.cbpi, getattr(self, "id", None)),
                 ), "first-wort", while_paused=True)
             else:
                 _kept_for(self, self.cbpi.notify(
@@ -2500,6 +2539,8 @@ class BoilStep(CBPiStep):
                     NotificationType.WARNING,
                     action=[NotificationAction("Added")],
                     **_keep(self.cbpi),
+                    **_kind(self.cbpi, "first-wort"),
+                    **_step_id(self.cbpi, getattr(self, "id", None)),
                 ), "first-wort", while_paused=True)
 
         while self.running == True:
@@ -2578,6 +2619,7 @@ class BoilStep(CBPiStep):
                     action=[NotificationAction("Done", self._lid_answered if fitted else None)],
                     **_keep(self.cbpi),
                     **(_kind(self.cbpi, condenser.KIND_ON) if fitted else {}),
+                    **_step_id(self.cbpi, getattr(self, "id", None)),
                 ), "lid", while_paused=True)
                 self.lid_flag = False
                 await self.record(self.LID_ALERT_DONE_PROP, True)

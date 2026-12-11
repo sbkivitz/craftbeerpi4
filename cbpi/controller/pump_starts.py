@@ -159,10 +159,19 @@ class PumpStarts:
             await self._start_pump_pressed(pump_id)
 
         logging.info("Asking the brewer to start %s (%s)", words, getattr(step, "name", None) or "no step running")
+        extra = {}
+        step_id = getattr(step, "id", None)
+        if isinstance(step_id, str) and step_id.strip():
+            try:
+                params = inspect.signature(self.cbpi.notify).parameters
+                if "step_id" in params or any(p.kind is p.VAR_KEYWORD for p in params.values()):
+                    extra["step_id"] = step_id.strip()
+            except (TypeError, ValueError):
+                pass
         try:
             notification_id = self.cbpi.notify(
                 title, text, NotificationType.INFO if step is not None else NotificationType.WARNING,
-                action=[NotificationAction(self.PUMP_START, start_pressed)], keep=True, kind=self.PUMP_KIND)
+                action=[NotificationAction(self.PUMP_START, start_pressed)], keep=True, kind=self.PUMP_KIND, **extra)
         except TypeError:
             notification_id = self.cbpi.notify(
                 title, text, NotificationType.INFO if step is not None else NotificationType.WARNING,

@@ -529,8 +529,14 @@ class CBPiStep(_TargetArrival, CBPiBase):
             from cbpi.api.dataclasses import NotificationAction, NotificationType
 
             notify = self.cbpi.notify
+            kept = {}
             try:
-                kept = {"keep": True} if "keep" in inspect.signature(notify).parameters else {}
+                params = inspect.signature(notify).parameters
+                has_varkw = any(p.kind is p.VAR_KEYWORD for p in params.values())
+                if "keep" in params or has_varkw:
+                    kept["keep"] = True
+                if isinstance(getattr(self, "id", None), str) and self.id.strip() and ("step_id" in params or has_varkw):
+                    kept["step_id"] = self.id.strip()
             except (TypeError, ValueError):
                 kept = {}
             self._retire_stall_prompt()

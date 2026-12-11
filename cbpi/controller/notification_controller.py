@@ -215,6 +215,7 @@ class NotificationController:
         timeout: int = 5000,
         keep: bool = False,
         kind: str = None,
+        step_id: str = None,
     ):
         """
         This is a convinience method to send notification to the client
@@ -232,7 +233,12 @@ class NotificationController:
             lid reminder where a steam condenser is fitted, "condenser_off" for
             the reminder to turn its mister off after the boil, "hop-1" to
             "hop-6" for the boil's hop alert for that addition (Hop_1 to
-            Hop_6). None sends none.
+            Hop_6), "first-wort" for the boil's first-wort addition reminder,
+            and "whirlpool-hops" for a whirlpool hop NotificationStep. None
+            sends none.
+        :param step_id: id of the brew step the notification belongs to, sent
+            with it as "step_id" when supplied as a non-empty string. None
+            omits it.
         :return: the notification's id
 
         A listener (add_listener) that takes a log_line keyword is told, for a
@@ -270,6 +276,8 @@ class NotificationController:
         )
         if kind is not None:
             shown["kind"] = str(kind)
+        if isinstance(step_id, str) and step_id.strip():
+            shown["step_id"] = step_id.strip()
         if keep and action:
             self._open()[notifcation_id] = dict(shown)
         if not action and type in (NotificationType.WARNING, NotificationType.ERROR):
