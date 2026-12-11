@@ -85,6 +85,7 @@ class ConfigUpdate(CBPiExtension):
         AutoMode = self.cbpi.config.get("AutoMode", None)
         AddMashIn = self.cbpi.config.get("AddMashInStep", None)
         AddMashOut = self.cbpi.config.get("AddMashOutStep", None)
+        AddSparge = self.cbpi.config.get("AddSpargeStep", None)
         GrainAbsorption = self.cbpi.config.get("GRAIN_ABSORPTION", None)
         ClockFormat = self.cbpi.config.get(timefmt.SETTING, None)
         bfuserid = self.cbpi.config.get("brewfather_user_id", None)
@@ -518,13 +519,12 @@ class ConfigUpdate(CBPiExtension):
                     ],
                 )
 
-        # A sparge step heats only the HLT, so an import adds a
-        # Mash Out before it when the recipe has none (UploadController.
-        # _with_mash_out). Description and options refreshed with each version.
+        # ImportAssist adds a Mash Out before sparge or boil when the recipe has
+        # mash steps and no mash-out or rest already at 168 F / 76 C.
         mash_out_description = (
-            "Yes: when an imported recipe has a sparge step but no Mash Out before it, add one: "
-            "the mash heated to 168 °F (76 °C) and held 10 minutes, just before the sparge. "
-            "No: only the recipe's own steps")
+            "Yes: when an imported recipe has mash steps and no Mash Out (or rest at 168 °F / 76 °C), "
+            "add one: the mash heated to 168 °F (76 °C) and held 10 minutes, right before the sparge "
+            "(or before the boil when there is no sparge step). No: only the recipe's own steps")
         if AddMashOut is None or CONFIG_STATUS is None or CONFIG_STATUS != self.version:
             if AddMashOut is None:
                 logger.info("INIT AddMashOutStep")
@@ -534,6 +534,31 @@ class ConfigUpdate(CBPiExtension):
                     AddMashOut if AddMashOut is not None else "Yes",
                     type=ConfigType.SELECT,
                     description=mash_out_description,
+                    source="steps",
+                    options=[
+                        {"label": "Yes", "value": "Yes"},
+                        {"label": "No", "value": "No"},
+                    ],
+                )
+            except Exception as e:  # noqa: BLE001
+                logger.warning("Unable to update config: %s", e)
+
+        # ImportAssist adds a Sparge step on the HLT before Boil Step when an
+        # imported recipe omits sparge and its own water numbers show mash water
+        # is less than boil volume. Full-volume no-sparge files get a notice instead.
+        sparge_add_description = (
+            "Yes: on a HERMS, when an imported recipe has mash and boil steps without a sparge step and "
+            "its mash water is less than its boil volume, add a Sparge step on the HLT at 168 °F (76 °C) "
+            "for 40 minutes. Full-volume no-sparge files are left no-sparge with a notice. No: never add a sparge step")
+        if AddSparge is None or CONFIG_STATUS is None or CONFIG_STATUS != self.version:
+            if AddSparge is None:
+                logger.info("INIT AddSpargeStep")
+            try:
+                await self.cbpi.config.add(
+                    "AddSpargeStep",
+                    AddSparge if AddSparge is not None else "Yes",
+                    type=ConfigType.SELECT,
+                    description=sparge_add_description,
                     source="steps",
                     options=[
                         {"label": "Yes", "value": "Yes"},

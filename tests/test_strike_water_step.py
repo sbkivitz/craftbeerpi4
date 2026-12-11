@@ -283,8 +283,11 @@ def test_an_import_on_a_herms_starts_with_the_step_and_says_so(tmp_path):
     assert ok and [s["name"] for s in kept["steps"]][:2] == ["Heat strike water", "MashIn"]
     assert kept["steps"][0] == {"name": "Heat strike water", "type": "BrewStart", "status": "I",
                                 "props": answer["strike_water"]}
-    assert b.cbpi.notify.call_args[0][1] == ("Goldilocks. Kept in your Recipe Book. It starts with Heat strike water, "
-                                             "a BrewStart on the HLT: set its time on Brew Day.")
+    assert b.cbpi.notify.call_args[0][1] == (
+        "Goldilocks. Kept in your Recipe Book. Added Mash Out (168 °F, 10 min). "
+        "Added Sparge (168 °F, 40 min). It starts with Heat strike water, "
+        "a BrewStart on the HLT: set its time on Brew Day."
+    )
 
 
 @pytest.mark.parametrize("why", ["not a herms", "setting No", "old BrewStart", "no BrewStart", "extract"])
@@ -422,7 +425,10 @@ def test_an_import_says_the_step_heats_when_it_starts(tmp_path):
     answer, kept, words = imported(Brewery(tmp_path, no_time=True))
     assert {k: answer["strike_water"][k] for k in NO_TIME} == NO_TIME and answer["strike_water"]["Timing"] == "Ready by"
     assert kept["steps"][0]["props"] == answer["strike_water"] and kept["steps"][1]["name"] == "MashIn"
-    assert words == "Goldilocks. Kept in your Recipe Book. " + NOW_WORDS
+    assert words == (
+        "Goldilocks. Kept in your Recipe Book. Added Mash Out (168 °F, 10 min). "
+        "Added Sparge (168 °F, 40 min). " + NOW_WORDS
+    )
 
 
 def test_an_import_and_load_write_no_day_date_or_time(tmp_path):

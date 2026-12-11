@@ -24,6 +24,7 @@ from cbpi.api.config import ConfigType
 from cbpi.api.dataclasses import (Actor, Kettle, NotificationAction,
                                   NotificationType, Sensor)
 from cbpi.controller import strike_water_step
+from cbpi.controller.import_assist import ImportAssist
 from cbpi.controller.kettle_controller import KettleController
 from cbpi.controller.recipe_controller import UpdateRefused
 from cbpi.controller.step_controller import StepController
@@ -93,6 +94,7 @@ class UploadController:
     def __init__(self, cbpi):
         self.cbpi = cbpi
         self.logger = logging.getLogger(__name__)
+        self.assist = ImportAssist(cbpi, uploader=self)
         # One import at a time, gathered before it is kept in the Recipe Book.
         # See import_recipe.
         self._import_lock = asyncio.Lock()
@@ -198,9 +200,11 @@ class UploadController:
                     return self._not_updated("The {} recipe couldn't be read: {}.".format(label, error))
                 return self._not_imported(
                     "The {} recipe was not imported: {}.".format(label, error))
-            staged["steps"] = self._with_mash_out(staged["steps"])
-            staged["steps"], strike = strike_water_step.for_import(self.cbpi, staged["steps"],
-                                                                   staged.get("mash_numbers"), staged["name"])
+            assisted = self.assist.apply_import(staged["steps"], mash_numbers=staged.get("mash_numbers"),
+                                                name=staged["name"])
+            staged["steps"] = assisted.steps
+            strike = assisted.strike_step
+            held.extend(assisted.warnings)
             basic = {"name": staged["name"], "author": self.cbpi.config.get("AUTHOR", "John Doe")}
             if staged.get("without_reminder"):
                 basic[StepController.NO_REMINDER_KEY] = staged["without_reminder"]
@@ -227,6 +231,8 @@ class UploadController:
                     "The {} recipe could not be kept in the Recipe Book: {}.".format(label, e))
             kept = ("Its earlier copy in your Recipe Book was replaced." if replaced
                     else "Kept in your Recipe Book.")
+            if assisted.notes:
+                kept = "{} {}".format(kept, " ".join(assisted.notes))
             if strike is not None:
                 kept = "{} {}".format(kept, strike_water_step.import_words(self.cbpi))
             self.cbpi.notify("{} recipe imported".format(label),
@@ -2734,8 +2740,10 @@ class UploadController:
             self.boilid = self.id
         # If next parameter is Yes, MashIn Ste will be added before first mash step if not included in recipe
         self.addmashin = self.cbpi.config.get("AddMashInStep", "Yes")
-        # Yes: a Mash Out before a sparge step, if the recipe has none (_with_mash_out).
+        # Yes: a Mash Out before sparge or boil when the recipe has none (ImportAssist).
         self.addmashout = self.cbpi.config.get("AddMashOutStep", "Yes")
+        # Yes: on a HERMS, a Sparge step before boil when mash water is less than boil volume (ImportAssist).
+        self.addsparge = self.cbpi.config.get("AddSpargeStep", "Yes")
 
         try:
             self.kettle = self.cbpi.kettle.find_by_id(self.id)
@@ -2790,116 +2798,12 @@ class UploadController:
         await self.cbpi.recipe.remove(self.recipeID)
 
     def _as_sparge(self, step_string):
-        """A mash step named for the sparge, made a SpargeStep.
-
-        Every recipe source makes its mash steps with the steps_mash type. The
-        one named for the runoff (StepController._collects_wort: Sparge, Fly
-        Sparge, Batch Sparge, Lauter, Runoff, not "Sparge Water") becomes the
-        steps_sparge type instead, SpargeStep unless the setting says other:
-        it heats the HLT to the step's temperature, with the mash tun's AUTO
-        off and both pumps left to the brewer. It needs an HLT, found as the
-        hltpump extension finds it - the kettle the mash tun's HERMS works on.
-        Without one, or with steps_sparge set to the mash type, the step comes
-        in as a mash step. Never raises: the step then comes in as it was.
-        """
-        try:
-            mash = getattr(self, "mash", None) or "MashStep"
-            sparge = getattr(self, "sparge", None) or "SpargeStep"
-            if not isinstance(step_string, dict) or step_string.get("type") != mash or sparge == mash:
-                return step_string
-            from types import SimpleNamespace
-
-            from cbpi.controller.step_controller import StepController
-
-            if not StepController._collects_wort(
-                    SimpleNamespace(name=step_string.get("name"), type=step_string.get("type"))):
-                return step_string
-            from cbpi.extension.hltpump import kettle_roles
-
-            hlt = kettle_roles(self.cbpi)["hlt"]
-            props = step_string.get("props") or {}
-            mash_tun = props.get("Kettle")
-            if hlt is None or hlt.id == mash_tun:
-                return step_string
-            converted = dict(step_string)
-            converted["type"] = sparge
-            converted["props"] = {
-                "Kettle": hlt.id,
-                "Sensor": hlt.sensor,
-                "Mash_Tun": mash_tun,
-                "Temp": props.get("Temp"),
-                "Timer": props.get("Timer"),
-                "Notification": "",
-            }
-            return converted
-        except Exception as e:  # noqa: BLE001
-            logging.warning("Could not make '%s' a sparge step: %s",
-                            (step_string or {}).get("name") if isinstance(step_string, dict) else "?", e)
-            return step_string
+        """Delegate sparge-step conversion to ImportAssist."""
+        return self.assist.convert_sparge_step(step_string)
 
     def _with_mash_out(self, steps):
-        """The recipe's steps with a Mash Out before its sparge step, if it has none.
-
-        A Sparge that comes in as a mash rest at 168 F does a mash out through
-        the HERMS; as a SpargeStep (_as_sparge) it heats only the HLT, so the
-        mash out has to be a step of its own. With AddMashOutStep Yes, a recipe
-        with a steps_sparge step - a SpargeStep, not a mash rest - after a mash
-        step, and before it no step named for a mash out (StepController.
-        _ends_mash) and no rest already as hot, gets one right before the
-        sparge: a mash step on the mash tun at MASH_OUT_TEMP for
-        MASH_OUT_MINUTES. Heating the mash through the coil leaves the HLT hot
-        too, so the sparge water is ready almost at once. Never raises: the
-        steps then come in as they were.
-        """
-        try:
-            if str(getattr(self, "addmashout", "Yes")) != "Yes":
-                return steps
-            mash = getattr(self, "mash", None) or "MashStep"
-            mashin = getattr(self, "mashin", None) or "MashInStep"
-            sparge = getattr(self, "sparge", None) or "SpargeStep"
-            if sparge == mash:
-                return steps
-            at = next((i for i, s in enumerate(steps) if s.get("type") == sparge), None)
-            if at is None:
-                return steps
-            from types import SimpleNamespace
-
-            from cbpi.controller.step_controller import StepController
-
-            before = steps[:at]
-            if any(StepController._ends_mash(SimpleNamespace(name=s.get("name"))) for s in before):
-                return steps
-            temps = []
-            for s in before:
-                if s.get("type") in (mash, mashin):
-                    try:
-                        temps.append(float((s.get("props") or {}).get("Temp")))
-                    except (TypeError, ValueError):
-                        pass
-            unit = "F" if str(getattr(self, "TEMP_UNIT", "C")).upper().startswith("F") else "C"
-            temp = self.MASH_OUT_TEMP[unit]
-            if not temps or max(temps) >= temp:
-                return steps
-            kettle = getattr(self, "kettle", None)
-            mash_out = {
-                "name": "Mash Out",
-                "props": {
-                    "AutoMode": self.AutoMode,
-                    "Kettle": self.id,
-                    "Sensor": getattr(kettle, "sensor", None) if kettle is not None else None,
-                    "Temp": self._format_temp(temp),
-                    "Timer": str(self.MASH_OUT_MINUTES),
-                    "Notification": "",
-                },
-                "status_text": "",
-                "status": "I",
-                "type": mash,
-            }
-            logging.info("Import: a Mash Out at %s %s before '%s'", temp, unit, steps[at].get("name"))
-            return steps[:at] + [mash_out] + steps[at:]
-        except Exception as e:  # noqa: BLE001
-            logging.warning("Could not add a Mash Out to the imported recipe: %s", e)
-            return steps
+        """Delegate Mash Out insertion to ImportAssist."""
+        return self.assist.add_mash_out(steps)
 
     # function to create json to be send to api to add a step to the current mash profile. Currently all properties are send to each step which does not cuase an issue
     async def create_step(self, step_string):
