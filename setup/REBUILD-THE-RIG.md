@@ -482,8 +482,7 @@ have the Pi backup from part 6, its copy of the service file is better than this
 | The boot settings | `/boot/firmware/config.txt` | The 1-Wire line |
 | The list of installed packages | the output of `pipx list --include-injected` | What to install again |
 
-The BrewScribe key in `/home/pi/.git-credentials` is not backed up on purpose. Make a new
-one instead (rig update page, step 11b).
+No GitHub token is needed on the Pi: BrewScribe's repository is public.
 
 ### 6.2 When, and how
 
@@ -666,13 +665,10 @@ before that has passed.
 
 ## 8. BrewScribe, last
 
-BrewScribe's repository is private, so the Pi needs a key that can only read it. Follow the
-rig update page's step 11b exactly: it says how to make the key on GitHub, store it on the
-Pi without it showing, install, and check. Do it only after step 11 has passed. Never put
-the key in a command, a file in a repository, or a message to anyone, an AI included.
+BrewScribe's repository is public on GitHub, so no GitHub token or `~/.git-credentials`
+file is needed on the Pi. Follow the rig update page's step 11b after step 11 has passed.
 
-Once the key is stored for user `pi`, the install itself is one line, with the server
-stopped:
+The install itself is one line, with the server stopped:
 
 ```bash
 sudo systemctl stop craftbeerpi
@@ -686,8 +682,7 @@ leaves it there. A database from 0.1.0.dev48 or earlier moves to version 5 on th
 start, and 0.1.0.dev48 can't read version 5: going back means restoring the backup of
 `/home/pi/config/brewscribe` that step 11b takes first.
 
-**Not tested** here, as it needs the Pi's key. The line is rig update rev 73's step 11b's;
-the rig installed rev 72's, 0.1.0.dev61, on 26 Nov.
+The line is rig update rev 73's step 11b's; the rig installed rev 72's, 0.1.0.dev61, on 26 Nov.
 
 ## 9. Check the result
 
