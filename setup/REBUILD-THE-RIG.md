@@ -200,7 +200,8 @@ From the Settings page. Checked on the rig on 22 Nov unless marked.
 | Old log files kept (`SENSOR_LOG_BACKUP_COUNT`) | 5 | |
 | Whirlpool temperature (`steps_whirlpool_temp`) | 170 | The owner's choice for every recipe. Not read back from the rig |
 | Sparge step type (`steps_sparge`) | SpargeStep | Recommended by the rig update page, step 9. Not read back from the rig |
-| Add a mash out if the recipe has none (`AddMashOutStep`) | Yes | Recommended by the rig update page, step 9. Not read back from the rig |
+| Add a mash out if the recipe has none (`AddMashOutStep`) | Yes | Recommended by the rig update page, step 9. From cbpi4 4.7.7.post119 (`ImportAssist`), also inserts Mash Out before Boil Step when a mash recipe has no sparge step |
+| Add a sparge step when the recipe needs sparge water (`AddSpargeStep`) | Yes | Comes with cbpi4 4.7.7.post119 (`ImportAssist`), Yes by default: adds Sparge (`SpargeStep` on HLT, 168 °F, 40 min) when mash water is less than boil volume; full-volume no-sparge files get a notice instead |
 | Heat strike water first on a HERMS (`AddStrikeWaterStep`) | Yes | Comes with cbpi4 4.7.7.post101, Yes by default: every import and every LOAD of a recipe without one puts a BrewStart named Heat strike water first, with no time: with BrewStart 1.3.0.post18 or later it heats as soon as its step starts, and a time set on Brew Day has the water ready later. At the first start with it, the Recipe Book's recipes get the step once; the book as it was is kept in `recipes-before-heat-strike-water-<date>` beside it, and `recipe_book_strike_water.json` says what changed. Not on the rig until rig update rev 73 |
 | Show liquid levels on Brew Day (`BREWDAY_LEVELS`) | Yes | The setting comes with rig update rev 71 (cbpi4 4.7.7.post93), Yes by default: the brew-day drawing shows the liquid in each vessel. On the rig since 26 Nov |
 | Warn about liquid levels (`WATER_LEVEL_WARNINGS`) | No | Comes with cbpi4 4.7.7.post96, Yes by default. No is the owner's choice for the rig: he watches the vessels himself, and CraftBeerPi can't see how much water is really in them. With No, nothing is said about HLT water that is under the HLT's least water or less than the mash water, or about a recipe that needs more than a vessel holds, and the drawing has no MIN mark; nothing is refused either way. Not on the rig yet: rig update rev 73 brings it, and its step 9 sets it to No |
@@ -208,16 +209,15 @@ From the Settings page. Checked on the rig on 22 Nov unless marked.
 `SIM_TIME_SCALE` must not exist on the rig. Only the simulator plugin adds it, and it
 speeds up every timer. Never copy a settings folder from the workstation to the Pi.
 
-## 2. What the rig is to run: rig update rev 75
+## 2. What the rig is to run: rig update rev 76
 
-These are the versions rig update rev 75 recommends, built on 10 Dec 2026. Until it is
-installed the rig runs rev 72's versions, installed on 26 Nov 2026: cbpi4 4.7.7.post95,
-the web interface 0.5.1a3.post81, cbpi4-PIDHerms 0.0.9.post12, cbpi4_BrewStart
-1.3.0.post11 and cbpi4-BrewScribe 0.1.0.dev61, the others as below.
+These are the versions rig update rev 76 recommends, built on 14 Dec 2026. Until it is
+installed the rig runs rev 75's versions, installed on 11 Dec 2026 (cbpi4 4.7.7.post118,
+all other packages as below).
 
 ```text
-RECOMMENDED VERSIONS rig-update.html rev 75
-cbpi4==4.7.7.post118
+RECOMMENDED VERSIONS rig-update.html rev 76
+cbpi4==4.7.7.post119
 cbpi4gui==0.5.1a3.post102
 cbpi4-PIDHerms==0.0.9.post22
 cbpi4-boilpower==0.0.3.post15
@@ -335,7 +335,7 @@ Pi**, where a ready-built package might make them unnecessary. They do no harm.
 1. Install the server:
 
    ```bash
-   pipx install git+https://github.com/sbkivitz/craftbeerpi4.git@8fa5968fb781383dc22f8dcc7da647e009486f1c
+   pipx install git+https://github.com/sbkivitz/craftbeerpi4.git@52df406f662d0e0755b4cc81578519dc1e24120f
    ```
 
 2. Install each plugin into the same environment:
@@ -350,7 +350,7 @@ Pi**, where a ready-built package might make them unnecessary. They do no harm.
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PushOver.git@a7bf772bb0b3b4c2fde36759a423162b9ef0ffe4
    ```
 
-   Each line names the commit that rig update rev 75's step 4 installs, on the branch in
+   Each line names the commit that rig update rev 76's step 4 installs, on the branch in
    part 2. A newer rig update page's step 4 replaces them.
 
 3. Check what went in:
@@ -681,7 +681,7 @@ leaves it there. A database from 0.1.0.dev48 or earlier moves to version 5 on th
 start, and 0.1.0.dev48 can't read version 5: going back means restoring the backup of
 `/home/pi/config/brewscribe` that step 11b takes first.
 
-The line is rig update rev 75's step 11b's; the rig installed rev 72's, 0.1.0.dev61, on 26 Nov.
+The line is rig update rev 76's step 11b's; the rig installed rev 75's, 0.1.0.dev70, on 11 Dec.
 
 ## 9. Check the result
 
