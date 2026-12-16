@@ -209,16 +209,16 @@ From the Settings page. Checked on the rig on 22 Nov unless marked.
 `SIM_TIME_SCALE` must not exist on the rig. Only the simulator plugin adds it, and it
 speeds up every timer. Never copy a settings folder from the workstation to the Pi.
 
-## 2. What the rig is to run: rig update rev 77
+## 2. What the rig is to run: rig update rev 78
 
-These are the versions rig update rev 77 recommends, built on 15 Dec 2026. Until it is
+These are the versions rig update rev 78 recommends, built on 16 Dec 2026. Until it is
 installed the rig runs rev 75's versions, installed on 11 Dec 2026 (cbpi4 4.7.7.post118,
-all other packages as below).
+cbpi4gui 0.5.1a3.post102, all other packages as below).
 
 ```text
-RECOMMENDED VERSIONS rig-update.html rev 77
-cbpi4==4.7.7.post120
-cbpi4gui==0.5.1a3.post102
+RECOMMENDED VERSIONS rig-update.html rev 78
+cbpi4==4.7.7.post121
+cbpi4gui==0.5.1a3.post105
 cbpi4-PIDHerms==0.0.9.post22
 cbpi4-boilpower==0.0.3.post15
 cbpi4-PIDBoil==0.0.9.post6
@@ -335,13 +335,13 @@ Pi**, where a ready-built package might make them unnecessary. They do no harm.
 1. Install the server:
 
    ```bash
-   pipx install git+https://github.com/sbkivitz/craftbeerpi4.git@f2153d6fae0776ae0f61b9d97e936e09ce0840bc
+   pipx install git+https://github.com/sbkivitz/craftbeerpi4.git@78c8eb2a462b08170be766af99b9bf83e435f469
    ```
 
 2. Install each plugin into the same environment:
 
    ```bash
-   pipx inject cbpi4 --force git+https://github.com/sbkivitz/craftbeerpi4-ui.git@a5c52b0496d58d0ef2058e46ecd7c0e4dc6f1e5d
+   pipx inject cbpi4 --force git+https://github.com/sbkivitz/craftbeerpi4-ui.git@5b717843642d99a6ca1f6591634fdf3d8cd68f89
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PIDHerms.git@b1779bea5996d9bf79c829b354e35847b1fec907
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-boilpower.git@24abf518a138e15f24f942a99f92e0d752705bba
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PIDBoil.git@ec0c1257a9715fabaa32d8bc294c8be89cede797
@@ -350,7 +350,7 @@ Pi**, where a ready-built package might make them unnecessary. They do no harm.
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PushOver.git@a7bf772bb0b3b4c2fde36759a423162b9ef0ffe4
    ```
 
-   Each line names the commit that rig update rev 77's step 4 installs, on the branch in
+   Each line names the commit that rig update rev 78's step 4 installs, on the branch in
    part 2. A newer rig update page's step 4 replaces them.
 
 3. Check what went in:
@@ -681,7 +681,7 @@ leaves it there. A database from 0.1.0.dev48 or earlier moves to version 5 on th
 start, and 0.1.0.dev48 can't read version 5: going back means restoring the backup of
 `/home/pi/config/brewscribe` that step 11b takes first.
 
-The line is rig update rev 77's step 11b's; the rig installed rev 75's, 0.1.0.dev70, on 11 Dec.
+The line is rig update rev 78's step 11b's; the rig installed rev 75's, 0.1.0.dev70, on 11 Dec.
 
 ## 9. Check the result
 
