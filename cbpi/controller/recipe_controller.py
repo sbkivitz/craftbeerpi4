@@ -387,3 +387,37 @@ class RecipeController:
             await self.save(new_id, data)
 
             return new_id
+
+    async def convert_to_fly_sparge(self, file_id, *, ratio_qt_lb=None, ratio_l_kg=None,
+                                    sparge_minutes=None, save_as_copy=False):
+        """Convert a full-volume no-sparge Recipe Book entry into a 3-vessel HERMS fly-sparge recipe.
+
+        Raises FileNotFoundError if `file_id` is not in the book, or ValueError if the recipe is
+        not eligible or parameters are out of range.
+        """
+        from cbpi.controller.import_assist import ImportAssist
+
+        recipe_path = self.cbpi.config_folder.get_recipe_file_by_id(file_id)
+        if not os.path.isfile(recipe_path):
+            raise FileNotFoundError(f"Recipe '{file_id}' not found in the Recipe Book.")
+        with open(recipe_path, encoding="utf-8") as file:
+            data = yaml.load(file, Loader=yaml.FullLoader)
+
+        uploader = getattr(self.cbpi, "upload", None)
+        assist = getattr(uploader, "assist", None) if uploader is not None else None
+        if assist is None:
+            assist = ImportAssist(self.cbpi)
+        converted, summary = assist.convert_to_fly_sparge(
+            data, ratio_qt_lb=ratio_qt_lb, ratio_l_kg=ratio_l_kg, sparge_minutes=sparge_minutes,
+        )
+
+        target_id = file_id
+        if save_as_copy:
+            base_name = (converted.get("basic") or {}).get("name") or "Recipe"
+            converted["basic"]["name"] = f"{base_name} (Fly Sparge)"
+            target_id = shortuuid.uuid()
+        await self.save(target_id, converted)
+        summary["file"] = target_id
+        summary["name"] = (converted.get("basic") or {}).get("name") or ""
+        summary["copied"] = bool(save_as_copy)
+        return summary

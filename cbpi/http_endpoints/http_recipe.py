@@ -196,3 +196,29 @@ class RecipeHttpEndpoints:
         return web.json_response(
             dict(id=await self.controller.clone(id, data.get("name")))
         )
+
+    @request_mapping(path="/{name}/convert-fly-sparge", method="POST", auth_required=False)
+    async def http_convert_fly_sparge(self, request):
+        """Convert a full-volume no-sparge Recipe Book entry into a 3-vessel HERMS fly-sparge recipe."""
+        name = request.match_info["name"]
+        try:
+            body = await request.json() if request.can_read_body else {}
+        except Exception:
+            body = {}
+        if body is None:
+            body = {}
+        if not isinstance(body, dict):
+            return web.json_response(status=400, data=dict(error="bad_body", detail="Request body must be a JSON object."))
+        try:
+            summary = await self.controller.convert_to_fly_sparge(
+                name,
+                ratio_qt_lb=body.get("ratio_qt_lb"),
+                ratio_l_kg=body.get("ratio_l_kg"),
+                sparge_minutes=body.get("sparge_minutes"),
+                save_as_copy=bool(body.get("save_as_copy", False)),
+            )
+        except FileNotFoundError as exc:
+            return web.json_response(status=404, data=dict(error="not_found", detail=str(exc)))
+        except ValueError as exc:
+            return web.json_response(status=400, data=dict(error="cannot_convert", detail=str(exc)))
+        return web.json_response(summary)

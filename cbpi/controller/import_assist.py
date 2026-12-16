@@ -406,3 +406,186 @@ class ImportAssist:
             "converts_sparge": sparge != mash and self._hlt(mash_tun_id) is not None,
             "herms": strike_water_step.herms(self.cbpi) is not None,
         }
+
+    def can_convert_to_fly_sparge(self, recipe):
+        """Check whether a recipe dict is a full-volume no-sparge mash recipe eligible for 3V fly-sparge conversion.
+
+        Returns (True, info_dict) when eligible, or (False, reason_str) otherwise.
+        """
+        if not isinstance(recipe, dict):
+            return False, "Invalid recipe data."
+        steps = recipe.get("steps") or []
+        basic = recipe.get("basic") or {}
+        mash_numbers = basic.get("mash_numbers") if isinstance(basic, dict) else None
+        mash, mashin, sparge, boil = self._step_types()
+        mash_tun_id, _ = self._mash_kettle()
+        if sparge == mash or self._hlt(mash_tun_id) is None:
+            return False, "Fly-sparge conversion requires a HERMS brewery with an HLT and SpargeStep."
+        state, _ = self._sparge_assessment(steps, mash_numbers)
+        if state == "has_sparge":
+            return False, "This recipe already has a Sparge step."
+        if state == "no_boil":
+            return False, "This recipe has no Boil step."
+        if state == "no_mash":
+            return False, "This recipe has no mash steps."
+        if state != "full_volume":
+            return False, "This recipe is not a full-volume no-sparge recipe (mash water is already below boil volume or missing)."
+        grain_kg = _positive(mash_numbers.get("grain_kg"))
+        if grain_kg is None:
+            return False, "This recipe has no grain weight, so mash thickness cannot be calculated."
+        boil_l = _positive(mash_numbers.get("boil_l"))
+        total_l = _positive(mash_numbers.get("infusions_l")) or _positive(mash_numbers.get("infuse_l"))
+        rest_c = _positive(mash_numbers.get("rest_c"))
+        if rest_c is None:
+            unit = self._temp_unit()
+            for s in steps:
+                if s.get("type") in (mash, mashin):
+                    t_val = _positive((s.get("props") or {}).get("Temp"))
+                    if t_val is not None:
+                        rest_c = (t_val - 32.0) * 5.0 / 9.0 if unit == "F" else t_val
+                        break
+        if rest_c is None:
+            return False, "This recipe has no mash rest temperature."
+        grain_temp_c = _positive(mash_numbers.get("grain_temp_c"))
+        if grain_temp_c is None:
+            grain_temp_c = 20.0
+        return True, {
+            "grain_kg": grain_kg,
+            "boil_l": boil_l,
+            "total_l": total_l,
+            "rest_c": rest_c,
+            "grain_temp_c": grain_temp_c,
+        }
+
+    def convert_to_fly_sparge(self, recipe, *, ratio_qt_lb=None, ratio_l_kg=None, sparge_minutes=None):
+        """Convert a full-volume no-sparge recipe dict into a 3-vessel HERMS fly-sparge recipe.
+
+        Splits total mash water into mash infusion (at the requested thickness) + sparge water,
+        recomputes the strike temperature for the thicker mash, updates mash_numbers and Heat strike
+        water (if present), ensures Mash Out precedes Sparge, and inserts a SpargeStep on the HLT.
+
+        Returns (converted_recipe_dict, summary_dict). Raises ValueError if ineligible or invalid.
+        """
+        import copy
+
+        ok, info = self.can_convert_to_fly_sparge(recipe)
+        if not ok:
+            raise ValueError(info)
+
+        # Resolve target mash thickness (default 1.50 qt/lb = 3.1295 L/kg).
+        # 1 qt/lb = (GAL_L / 4) / LB_KG L/kg = 2.0863511 L/kg.
+        qt_lb_to_l_kg = (GAL_L / 4.0) / LB_KG
+        if ratio_l_kg is not None:
+            l_per_kg = _positive(ratio_l_kg)
+            if l_per_kg is None or not (2.0 <= l_per_kg <= 5.25):
+                raise ValueError("Mash thickness must be between 2.0 and 5.25 L/kg.")
+            qt_per_lb = l_per_kg / qt_lb_to_l_kg
+        else:
+            qt_per_lb = 1.5 if ratio_qt_lb is None else _positive(ratio_qt_lb)
+            if qt_per_lb is None or not (1.0 <= qt_per_lb <= 2.5):
+                raise ValueError("Mash thickness must be between 1.0 and 2.5 qt/lb.")
+            l_per_kg = qt_per_lb * qt_lb_to_l_kg
+
+        sp_min = self.SPARGE_MINUTES if sparge_minutes is None else sparge_minutes
+        try:
+            sp_min = int(sp_min)
+        except (TypeError, ValueError):
+            raise ValueError("Sparge minutes must be a whole number.")
+        if not (5 <= sp_min <= 120):
+            raise ValueError("Sparge minutes must be between 5 and 120.")
+
+        grain_kg = info["grain_kg"]
+        total_l = info["total_l"]
+        rest_c = info["rest_c"]
+        grain_temp_c = info["grain_temp_c"]
+
+        mash_l = grain_kg * l_per_kg
+        min_sparge_l = 1.0  # need meaningful sparge water to justify a sparge step
+        if mash_l >= total_l - min_sparge_l:
+            raise ValueError(
+                f"At {qt_per_lb:.2f} qt/lb ({l_per_kg:.2f} L/kg), mash water ({mash_l / GAL_L:.1f} gal) "
+                f"leaves almost no sparge water from {total_l / GAL_L:.1f} gal total. Choose a thicker ratio."
+            )
+        sparge_l = total_l - mash_l
+
+        # Standard thermodynamic infusion strike temperature for the thicker mash:
+        # T_strike = T_rest + (C_grain / C_water) * (T_rest - T_grain)
+        c_grain = grain_kg * 1700.0
+        c_water = mash_l * 4186.0
+        strike_c = rest_c + (c_grain / c_water) * max(0.0, rest_c - grain_temp_c)
+        strike_f = strike_c * 9.0 / 5.0 + 32.0
+        unit = self._temp_unit()
+        strike_u = round(strike_f if unit == "F" else strike_c, 1)
+
+        out = copy.deepcopy(recipe)
+        basic = out.setdefault("basic", {})
+        mn = dict(basic.get("mash_numbers") or {})
+        mn["infuse_l"] = round(mash_l, 4)
+        mn["for_grain_l"] = round(mash_l, 4)
+        mn["infusions_l"] = round(mash_l, 4)
+        mn["infuse_temp_c"] = round(strike_c, 3)
+        mn["rest_c"] = round(rest_c, 4)
+        mn["lacks"] = [k for k in (mn.get("lacks") or []) if k != "infuse_temp"]
+        mn["converted_from_no_sparge"] = {
+            "original_infuse_l": round(total_l, 4),
+            "ratio_qt_lb": round(qt_per_lb, 2),
+            "ratio_l_kg": round(l_per_kg, 2),
+            "sparge_l": round(sparge_l, 4),
+        }
+        basic["mash_numbers"] = mn
+
+        mash, mashin, sparge, boil = self._step_types()
+        mash_tun_id, _ = self._mash_kettle()
+        hlt = self._hlt(mash_tun_id)
+        steps = list(out.get("steps") or [])
+
+        # Insert SpargeStep right before BoilStep
+        boil_at = next(i for i, s in enumerate(steps) if s.get("type") == boil)
+        sparge_temp = self.SPARGE_TEMP[unit]
+        sparge_step = {
+            "name": "Sparge",
+            "props": {
+                "Kettle": hlt.id,
+                "Sensor": hlt.sensor,
+                "Mash_Tun": mash_tun_id,
+                "Temp": _format_temp(sparge_temp),
+                "Timer": str(sp_min),
+                "Notification": "",
+            },
+            "status_text": "",
+            "status": "I",
+            "type": sparge,
+        }
+        steps = steps[:boil_at] + [sparge_step] + steps[boil_at:]
+
+        # Ensure Mash Out precedes Sparge if missing
+        steps, added_mash_out = self._add_mash_out(steps)
+
+        # Update existing Heat strike water (BrewStart) target & HLT water volume
+        hlt_vol = strike_water_step.hlt_water(self.cbpi, mn)
+        for s in steps:
+            if s.get("type") == strike_water_step.TYPE:
+                props = dict(s.get("props") or {})
+                props["Ready_Temp"] = strike_u
+                if hlt_vol is not None:
+                    props["Volume"] = hlt_vol
+                    props["Volume_Unit"] = "gal" if unit == "F" else "L"
+                s["props"] = props
+
+        out["steps"] = steps
+        summary = {
+            "mash_l": round(mash_l, 3),
+            "sparge_l": round(sparge_l, 3),
+            "total_l": round(total_l, 3),
+            "mash_gal": round(mash_l / GAL_L, 2),
+            "sparge_gal": round(sparge_l / GAL_L, 2),
+            "total_gal": round(total_l / GAL_L, 2),
+            "ratio_qt_lb": round(qt_per_lb, 2),
+            "ratio_l_kg": round(l_per_kg, 2),
+            "strike_f": round(strike_f, 1),
+            "strike_c": round(strike_c, 1),
+            "added_mash_out": bool(added_mash_out),
+            "added_sparge": True,
+            "sparge_minutes": sp_min,
+        }
+        return out, summary
