@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import asyncio
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import functools
 import logging
 import os
@@ -11,6 +12,7 @@ except:
     module_pwd = False
 import shutil
 import random
+import threading
 import time
 from logging.handlers import RotatingFileHandler
 from unittest.mock import MagicMock, patch
@@ -48,6 +50,7 @@ class BatchingRotatingFileHandler(RotatingFileHandler):
 
     def __init__(self, *args, flush_seconds=60, max_records=600, **kwargs):
         super().__init__(*args, **kwargs)
+        self._buf_lock = threading.Lock()
         self._pending = []
         self._last_flush = time.monotonic()
         self.flush_seconds = max(0.0, float(flush_seconds))
@@ -57,6 +60,23 @@ class BatchingRotatingFileHandler(RotatingFileHandler):
         self.clock_log = None
         self.clock_moves_seen = 0
 
+    def _restamp_line(self, line, clock_when, moves):
+        # A reading taken before CraftBeerPi's clock moved, reaching here after the file says it moved: on the
+        # moved clock, as the rows around it are.
+        if self.clock_log is not None and moves is not None and moves < self.clock_moves_seen:
+            line = self.clock_log.restamped(line, clock_when, moves, self.clock_moves_seen)
+        return line
+
+    def stage(self, line, clock_when=None, clock_moves=None):
+        """Buffer one formatted CSV row in memory without disk I/O; return True when a flush is due."""
+        if getattr(self, "_closed", False):
+            return False
+        with self._buf_lock:
+            line = self._restamp_line(line, clock_when, clock_moves)
+            self._pending.append(line)
+            due = time.monotonic() - self._last_flush >= self.flush_seconds
+            return self.flush_seconds <= 0 or due or len(self._pending) >= self.max_records
+
     def emit(self, record):
         # Closed - the log cleared or archived - it writes nothing. A reading
         # already on its way here when it closed would otherwise open the file
@@ -65,40 +85,42 @@ class BatchingRotatingFileHandler(RotatingFileHandler):
             return
         try:
             line = self.format(record)
-            # A reading taken before CraftBeerPi's clock moved, reaching here after the file says it moved: on the
-            # moved clock, as the rows around it are.
             moves = getattr(record, "clock_moves", None)
-            if self.clock_log is not None and moves is not None and moves < self.clock_moves_seen:
-                line = self.clock_log.restamped(line, record.clock_when, moves, self.clock_moves_seen)
-            self._pending.append(line)
+            with self._buf_lock:
+                line = self._restamp_line(line, getattr(record, "clock_when", None), moves)
+                self._pending.append(line)
+                due = time.monotonic() - self._last_flush >= self.flush_seconds
+                need_flush = False
+                if self.flush_seconds <= 0 or due or len(self._pending) >= self.max_records:
+                    need_flush = True
         except Exception:  # noqa: BLE001 - never let logging break a brew day
             self.handleError(record)
             return
-        due = time.monotonic() - self._last_flush >= self.flush_seconds
-        if self.flush_seconds <= 0 or due or len(self._pending) >= self.max_records:
+        if need_flush:
             self.flush()
 
     def clock_moved(self, row, moves):
         """CraftBeerPi's clock moved (LogController.clock_moved): what this log holds written, then `row`, which says
         the clock moved, the `moves`-th time. A reading taken before and reaching here after is put on the moved clock
         (emit)."""
-        self.acquire()
-        try:
+        with self._buf_lock:
             self._pending.append(row)
             self.clock_moves_seen = max(self.clock_moves_seen, int(moves))
-            self.flush()
-        finally:
-            self.release()
+        self.flush()
 
     def flush(self):
         """Write everything buffered as a single append."""
         self.acquire()
         try:
-            if not self._pending:
+            with self._buf_lock:
+                if not self._pending:
+                    batch = None
+                else:
+                    batch, self._pending = self._pending, []
+                    self._last_flush = time.monotonic()
+            if not batch:
                 super().flush()
                 return
-            batch, self._pending = self._pending, []
-            self._last_flush = time.monotonic()
             payload = "".join(line + self.terminator for line in batch)
             try:
                 if self.stream is None:
@@ -133,10 +155,28 @@ class SensorLogTargetCSV(CBPiExtension):
 
     def __init__(self, cbpi):  # called from cbpi on start
         self.cbpi = cbpi
+        self._executor = None
         self.logfiles = self.cbpi.config.get("CSVLOGFILES", "Yes")
         if self.logfiles == "No":
             return  # never run()
+        app = getattr(cbpi, "app", None)
+        if app is not None and hasattr(app, "on_cleanup"):
+            app.on_cleanup.append(self._shutdown_executor)
         self._task = asyncio.create_task(self.run())  # one time run() only
+
+    def _io_executor(self):
+        """Dedicated single-thread executor so disk flushes never starve the shared default pool."""
+        ex = getattr(self, "_executor", None)
+        if ex is None:
+            ex = ThreadPoolExecutor(max_workers=1, thread_name_prefix="cbpi-csv-log")
+            self._executor = ex
+        return ex
+
+    async def _shutdown_executor(self, _app=None):
+        ex = getattr(self, "_executor", None)
+        if ex is not None:
+            self._executor = None
+            ex.shutdown(wait=False)
 
     async def run(self):  # called by __init__ once on start if CSV is enabled
         self.listener_ID = self.cbpi.log.add_sensor_data_listener(self.log_data_to_CSV)
@@ -225,25 +265,32 @@ class SensorLogTargetCSV(CBPiExtension):
             handler.clock_moves_seen = len(getattr(self.cbpi.log, "clock_moves", None) or ())
             self.cbpi.log.datalogger[id] = data_logger
 
-        # Hand the write to a worker thread.
-        #
-        # This coroutine runs on the same event loop as every PID loop and
-        # every actor command, and logging is a blocking filesystem call. On an
-        # SD card that is microseconds. On a network share - which is where
-        # these logs want to live, to spare the card - an unreachable server
-        # blocks the write until the mount times out, and that stalls the loop
-        # that is supposed to be modulating a five kilowatt element and the one
-        # that would switch it off.
-        #
-        # Buffering makes this rare; running it off the loop makes it harmless.
+        # Buffer in memory on the event loop (microseconds, no disk I/O) and
+        # only offload actual disk flushes to a dedicated single-thread executor
+        # so sensor logging never floods the shared default threadpool.
         entry = "%s,%s" % (formatted_time, str(value))
         target = self.cbpi.log.datalogger[id]
         # When the reading was taken, and after how many moves of CraftBeerPi's clock (LogController.LogStamp).
-        extra = {"clock_when": getattr(formatted_time, "when", None),
-                 "clock_moves": getattr(formatted_time, "moves", None)}
+        clock_when = getattr(formatted_time, "when", None)
+        clock_moves = getattr(formatted_time, "moves", None)
+        batch_handler = next(
+            (h for h in target.handlers if isinstance(h, BatchingRotatingFileHandler)),
+            None,
+        )
+        if batch_handler is not None:
+            if not batch_handler.stage(entry, clock_when=clock_when, clock_moves=clock_moves):
+                return
+            try:
+                loop = asyncio.get_running_loop()
+                await loop.run_in_executor(self._io_executor(), batch_handler.flush)
+            except RuntimeError:
+                batch_handler.flush()
+            return
+
+        extra = {"clock_when": clock_when, "clock_moves": clock_moves}
         try:
             loop = asyncio.get_running_loop()
-            await loop.run_in_executor(None, functools.partial(target.info, entry, extra=extra))
+            await loop.run_in_executor(self._io_executor(), functools.partial(target.info, entry, extra=extra))
         except RuntimeError:
             target.info(entry, extra=extra)
 
