@@ -209,15 +209,15 @@ From the Settings page. Checked on the rig on 22 Nov unless marked.
 `SIM_TIME_SCALE` must not exist on the rig. Only the simulator plugin adds it, and it
 speeds up every timer. Never copy a settings folder from the workstation to the Pi.
 
-## 2. What the rig is to run: rig update rev 76
+## 2. What the rig is to run: rig update rev 77
 
-These are the versions rig update rev 76 recommends, built on 14 Dec 2026. Until it is
+These are the versions rig update rev 77 recommends, built on 15 Dec 2026. Until it is
 installed the rig runs rev 75's versions, installed on 11 Dec 2026 (cbpi4 4.7.7.post118,
 all other packages as below).
 
 ```text
-RECOMMENDED VERSIONS rig-update.html rev 76
-cbpi4==4.7.7.post119
+RECOMMENDED VERSIONS rig-update.html rev 77
+cbpi4==4.7.7.post120
 cbpi4gui==0.5.1a3.post102
 cbpi4-PIDHerms==0.0.9.post22
 cbpi4-boilpower==0.0.3.post15
@@ -335,7 +335,7 @@ Pi**, where a ready-built package might make them unnecessary. They do no harm.
 1. Install the server:
 
    ```bash
-   pipx install git+https://github.com/sbkivitz/craftbeerpi4.git@52df406f662d0e0755b4cc81578519dc1e24120f
+   pipx install git+https://github.com/sbkivitz/craftbeerpi4.git@f2153d6fae0776ae0f61b9d97e936e09ce0840bc
    ```
 
 2. Install each plugin into the same environment:
@@ -350,7 +350,7 @@ Pi**, where a ready-built package might make them unnecessary. They do no harm.
    pipx inject cbpi4 --force git+https://github.com/sbkivitz/cbpi4-PushOver.git@a7bf772bb0b3b4c2fde36759a423162b9ef0ffe4
    ```
 
-   Each line names the commit that rig update rev 76's step 4 installs, on the branch in
+   Each line names the commit that rig update rev 77's step 4 installs, on the branch in
    part 2. A newer rig update page's step 4 replaces them.
 
 3. Check what went in:
@@ -681,7 +681,7 @@ leaves it there. A database from 0.1.0.dev48 or earlier moves to version 5 on th
 start, and 0.1.0.dev48 can't read version 5: going back means restoring the backup of
 `/home/pi/config/brewscribe` that step 11b takes first.
 
-The line is rig update rev 76's step 11b's; the rig installed rev 75's, 0.1.0.dev70, on 11 Dec.
+The line is rig update rev 77's step 11b's; the rig installed rev 75's, 0.1.0.dev70, on 11 Dec.
 
 ## 9. Check the result
 
